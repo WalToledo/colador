@@ -167,6 +167,11 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   const antes = (t: string, a: string) =>
     previo?.find((f) => f.tabla === t && f.ataque === a);
 
+  async function desconectar() {
+    await fetch("/api/auth/supabase/logout", { method: "POST" });
+    window.location.assign("/");
+  }
+
   function volverAAtacar() {
     setPrevio(filas);
     atacar();
@@ -210,23 +215,32 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           {!manual ? (
             <label className="block space-y-1.5">
               <span className="text-sm text-apagado">Proyecto a atacar</span>
-              <select
-                required
-                value={ref}
-                onChange={(e) => setRef(e.target.value)}
-                disabled={!proyectos}
-                className={campo}
-              >
-                {!proyectos && <option>Cargando tus proyectos…</option>}
-                {proyectos?.length === 0 && (
-                  <option value="">No autorizaste ningún proyecto</option>
-                )}
-                {proyectos?.map((p) => (
-                  <option key={p.ref} value={p.ref}>
-                    {p.name} ({p.ref})
-                  </option>
-                ))}
-              </select>
+              <span className="flex gap-3">
+                <select
+                  required
+                  value={ref}
+                  onChange={(e) => setRef(e.target.value)}
+                  disabled={!proyectos}
+                  className={`${campo} min-w-0`}
+                >
+                  {!proyectos && <option>Cargando tus proyectos…</option>}
+                  {proyectos?.length === 0 && (
+                    <option value="">No autorizaste ningún proyecto</option>
+                  )}
+                  {proyectos?.map((p) => (
+                    <option key={p.ref} value={p.ref}>
+                      {p.name} ({p.ref})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={desconectar}
+                  className="pulsable shrink-0 rounded-md border border-linea px-4 text-sm text-apagado hover:border-texto hover:text-texto"
+                >
+                  Desconectar
+                </button>
+              </span>
             </label>
           ) : (
             <>
