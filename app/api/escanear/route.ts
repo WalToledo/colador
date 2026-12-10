@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { API, COOKIE_TOKEN, elegirClaves, REF } from "@/lib/oauth";
-import { escanear } from "@/lib/motor";
-import { urlValida, type Resultado } from "@/lib/reglas";
+import { escanear, type ConArreglo } from "@/lib/motor";
+import { urlValida } from "@/lib/reglas";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const colador = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const guardar = async (r: Resultado) => {
+  const guardar = async (r: ConArreglo) => {
     const { error } = await colador.from("resultados").insert({ scan_id: scanId, ...r });
     if (error) throw new Error("No pude guardar un resultado.");
   };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluarA3, evaluarA4, contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
+import { sqlArreglo, evaluarA3, evaluarA4, contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
 
 describe("descubrimiento", () => {
   it("lee tablas y columnas del OpenAPI", () => {
@@ -60,5 +60,27 @@ describe("rojo o verde", () => {
     expect(urlValida("https://evil.com")).toBeNull();
     expect(urlValida("https://abc.supabase.co.evil.com")).toBeNull();
     expect(urlValida("nada")).toBeNull();
+  });
+});
+
+describe("SQL del arreglo", () => {
+  const pedidos = { nombre: "pedidos", columnas: ["id", "user_id", "monto", "payment_status"], pk: "id" };
+  it("A2 reemplaza las políticas de select por una del dueño", () => {
+    const sql = sqlArreglo("A2", pedidos, "user_id");
+    expect(sql).toContain("cmd = 'SELECT'");
+    expect(sql).toContain("for select to authenticated");
+    expect(sql).toContain("using ((select auth.uid()) = user_id);");
+  });
+  it("A3 usa update con with check", () => {
+    expect(sqlArreglo("A3", pedidos, "user_id")).toContain("with check ((select auth.uid()) = user_id);");
+  });
+  it("A4 revoca update y devuelve solo columnas no sensibles", () => {
+    const perfiles = { nombre: "perfiles", columnas: ["id", "nombre", "is_admin"], pk: "id" };
+    expect(sqlArreglo("A4", perfiles, "id")).toBe(
+      "-- RLS decide qué filas, no qué columnas: se permite editar solo las columnas no sensibles.\nrevoke update on public.perfiles from authenticated;\ngrant update (nombre) on public.perfiles to authenticated;",
+    );
+  });
+  it("A1 sin dueño habilita RLS", () => {
+    expect(sqlArreglo("A1", { nombre: "Mi Tabla", columnas: [], pk: null }, null)).toContain('alter table public."Mi Tabla" enable row level security;');
   });
 });

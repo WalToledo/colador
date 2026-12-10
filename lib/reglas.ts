@@ -92,3 +92,40 @@ export function evaluarA4(tabla: string, r: { permitidas: string[] } | { sinFila
   if (r.permitidas.length === 0) return { ...base, estado: "verde", detalle: `Beto no pudo tocar columnas sensibles de \`${tabla}\`.` };
   return { ...base, estado: "rojo", detalle: `Beto puede cambiarse ${r.permitidas.map((c) => `\`${c}\``).join(", ")} en \`${tabla}\` (probado sin cambiar nada).` };
 }
+
+// SQL del arreglo para un rojo: solo usa nombres de tabla y columnas.
+// Para A2/A3 reemplaza las políticas de ese comando por una que compara el dueño con quien pide.
+export function sqlArreglo(ataque: Ataque, t: Tabla, dueno: string | null): string {
+  const tabla = `public.${ident(t.nombre)}`;
+  const reemplazar = (cmd: "SELECT" | "UPDATE") =>
+    [
+      `-- Borra las políticas de ${cmd.toLowerCase()} actuales de ${t.nombre} y crea una que solo deja pasar al dueño.`,
+      `do $$ declare p record; begin`,
+      `  for p in select policyname from pg_policies where schemaname = 'public' and tablename = '${t.nombre.replaceAll("'", "''")}' and cmd = '${cmd}' loop`,
+      `    execute format('drop policy %I on ${tabla.replaceAll("'", "''")}', p.policyname);`,
+      `  end loop;`,
+      `end $$;`,
+      `create policy "colador: solo el dueño ${cmd === "SELECT" ? "lee" : "edita"}" on ${tabla}`,
+      `  for ${cmd.toLowerCase()} to authenticated`,
+      `  using ((select auth.uid()) = ${ident(dueno!)})${cmd === "UPDATE" ? `\n  with check ((select auth.uid()) = ${ident(dueno!)})` : ""};`,
+    ].join("\n");
+
+  if (ataque === "A1") {
+    if (dueno) return `-- Nadie sin sesión debería leer ${t.nombre}.\nrevoke select on ${tabla} from anon;\n\n${reemplazar("SELECT")}`;
+    return `-- Si ${t.nombre} no tiene que ser pública:\nalter table ${tabla} enable row level security;\nrevoke select on ${tabla} from anon;`;
+  }
+  if (ataque === "A2") return reemplazar("SELECT");
+  if (ataque === "A3") return reemplazar("UPDATE");
+  const sensibles = detectarSensibles(t.columnas);
+  const editables = t.columnas.filter((c) => !sensibles.includes(c) && c !== t.pk && c !== dueno);
+  return [
+    `-- RLS decide qué filas, no qué columnas: se permite editar solo las columnas no sensibles.`,
+    `revoke update on ${tabla} from authenticated;`,
+    editables.length ? `grant update (${editables.map(ident).join(", ")}) on ${tabla} to authenticated;` : `-- ${t.nombre} no tiene columnas no sensibles para editar.`,
+  ].join("\n");
+}
+
+// Identificador SQL seguro: comillas dobles solo si hacen falta.
+function ident(n: string): string {
+  return /^[a-z_][a-z0-9_]*$/.test(n) ? n : `"${n.replaceAll('"', '""')}"`;
+}

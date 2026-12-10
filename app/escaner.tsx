@@ -10,6 +10,7 @@ type Fila = {
   ataque: string;
   estado: Estado;
   detalle: string;
+  arreglo: string | null;
 };
 
 const ATAQUES: Record<string, string> = {
@@ -17,6 +18,12 @@ const ATAQUES: Record<string, string> = {
   A2: "Beto lee datos de otros",
   A3: "Beto edita datos de otros",
   A4: "Beto se sube de rango",
+};
+const POR_QUE: Record<string, string> = {
+  A1: "La política de lectura deja pasar a quien no inició sesión. La clave pública viaja en tu frontend: cualquiera la copia y lee esta tabla.",
+  A2: "La política de lectura chequea que haya una sesión, no que la fila sea de quien la pide. Cualquier usuario logueado ve las filas de todos.",
+  A3: "La política de update no compara el dueño de la fila con quien edita. Cualquier usuario logueado puede pisar datos ajenos.",
+  A4: "RLS decide qué filas se pueden editar, no qué columnas. Si el usuario puede editar su fila, también puede cambiarse las columnas sensibles.",
 };
 const ICONO: Record<Estado, string> = { rojo: "🔴", verde: "✅", gris: "⚪" };
 const AGUJERO: Record<Estado, string> = {
@@ -67,6 +74,9 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   const [secreta, setSecreta] = useState("");
   const [confirmo, setConfirmo] = useState(false);
   const [filas, setFilas] = useState<Fila[]>([]);
+  // Resultado del escaneo anterior, para mostrar el antes/después de "Volver a atacar".
+  const [previo, setPrevio] = useState<Fila[] | null>(null);
+  const [copiado, setCopiado] = useState<number | null>(null);
   const [corriendo, setCorriendo] = useState(false);
   const [error, setError] = useState(errorOAuth);
 
@@ -82,8 +92,8 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
       .catch(() => setError("No pude traer tus proyectos de Supabase."));
   }, [oauth, conectado]);
 
-  async function atacar(e: React.FormEvent) {
-    e.preventDefault();
+  async function atacar(e?: React.FormEvent) {
+    e?.preventDefault();
     const scanId = crypto.randomUUID();
     setFilas([]);
     setError("");
@@ -93,18 +103,16 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         prev.some((p) => p.id === f.id) ? prev : [...prev, f],
       );
 
-    const canal = colador
-      .channel(`scan-${scanId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "resultados",
-          filter: `scan_id=eq.${scanId}`,
-        },
-        (p) => agregar(p.new as Fila),
-      );
+    const canal = colador.channel(`scan-${scanId}`).on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "resultados",
+        filter: `scan_id=eq.${scanId}`,
+      },
+      (p) => agregar(p.new as Fila),
+    );
     await new Promise<void>((ok) => canal.subscribe(() => ok()));
     // Realtime tarda un instante en empezar a mandar cambios después de SUBSCRIBED.
     await new Promise((r) => setTimeout(r, 1500));
@@ -146,6 +154,19 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   const celda = (t: string, a: string) =>
     filas.find((f) => f.tabla === t && f.ataque === a);
   const ultima = filas.at(-1);
+  const rojas = filas.filter((f) => f.estado === "rojo" && f.arreglo);
+  const antes = (t: string, a: string) =>
+    previo?.find((f) => f.tabla === t && f.ataque === a);
+
+  function volverAAtacar() {
+    setPrevio(filas);
+    atacar();
+  }
+
+  async function copiar(f: Fila) {
+    await navigator.clipboard.writeText(f.arreglo ?? "");
+    setCopiado(f.id);
+  }
 
   return (
     <div className="mt-10 space-y-10">
@@ -171,7 +192,10 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         </div>
       ) : (
         <form
-          onSubmit={atacar}
+          onSubmit={(e) => {
+            setPrevio(null);
+            atacar(e);
+          }}
           className="space-y-5 rounded-lg border border-linea bg-panel p-5 sm:p-7"
         >
           {!manual ? (
@@ -317,6 +341,21 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                 <span className="size-4 rounded-full border border-dashed border-apagado" />
               )}
             </div>
+            {previo && (
+              <p className="mt-4 font-mono text-sm text-apagado">
+                Antes: {previo.filter((f) => f.estado === "rojo").length} de{" "}
+                {previo.length} en rojo
+              </p>
+            )}
+            {!corriendo && filas.length > 0 && (
+              <button
+                type="button"
+                onClick={volverAAtacar}
+                className="ancho mt-6 rounded-md border border-texto px-5 py-3 font-mono font-bold hover:bg-texto hover:text-fondo"
+              >
+                Volver a atacar
+              </button>
+            )}
             {corriendo && (
               <p className="cursor mt-6 font-mono text-sm text-apagado">
                 {ultima
@@ -344,6 +383,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   <p className="font-mono font-bold break-all">{t}</p>
                   {Object.entries(ATAQUES).map(([a, n]) => {
                     const f = celda(t, a);
+                    const p = antes(t, a);
                     return (
                       <div
                         key={a}
@@ -357,6 +397,11 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                             <span aria-label={f.estado}>{ICONO[f.estado]}</span>
                             <span>
                               <Detalle texto={f.detalle} />
+                              {p && f && p.estado !== f.estado && (
+                                <span className="mt-1 block font-mono text-xs text-gris">
+                                  antes {ICONO[p.estado]}
+                                </span>
+                              )}
                             </span>
                           </p>
                         ) : (
@@ -368,6 +413,50 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                     );
                   })}
                 </div>
+              ))}
+            </div>
+          )}
+
+          {rojas.length > 0 && !corriendo && (
+            <div className="space-y-5">
+              <h2 className="text-2xl font-semibold">
+                Cómo cerrar cada agujero
+              </h2>
+              <p className="max-w-2xl text-apagado">
+                Copiá el SQL, corrélo en el SQL Editor de tu proyecto y volvé a
+                atacar para confirmar que quedó en verde.
+              </p>
+              {rojas.map((f) => (
+                <article
+                  key={f.id}
+                  className="rounded-lg border border-fuga/40 bg-panel p-5 sm:p-6"
+                >
+                  <h3 className="font-semibold">
+                    <code className="font-mono text-fuga">{f.tabla}</code>{" "}
+                    {ATAQUES[f.ataque]}
+                  </h3>
+                  <p className="mt-3 text-sm font-semibold">Por qué pasa</p>
+                  <p className="mt-1 max-w-2xl text-sm leading-relaxed text-apagado">
+                    {POR_QUE[f.ataque]}
+                  </p>
+                  <div className="mt-4 overflow-hidden rounded-md border border-linea bg-fondo">
+                    <div className="flex items-center justify-between border-b border-linea px-4 py-2">
+                      <span className="text-xs text-apagado">
+                        SQL del arreglo
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copiar(f)}
+                        className="rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
+                      >
+                        {copiado === f.id ? "Copiado" : "Copiar"}
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-texto">
+                      {f.arreglo}
+                    </pre>
+                  </div>
+                </article>
               ))}
             </div>
           )}
