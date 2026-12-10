@@ -10,13 +10,12 @@ export const viewport: Viewport = { themeColor: "#0f120e" };
 export const metadata: Metadata = {
   metadataBase: new URL("https://colador-rls.vercel.app"),
   title: "Colador",
-  description:
-    "El Advisor te dice si la puerta tiene cerradura. Colador prueba con la llave de otro.",
+  description: "The Advisor tells you if the door has a lock. Colador tries someone else's key.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="es" className={`${instrument.variable} ${martian.variable} h-full antialiased`}>
+    <html lang="en" className={`${instrument.variable} ${martian.variable} h-full antialiased`}>
       <body className="min-h-full">{children}</body>
     </html>
   );

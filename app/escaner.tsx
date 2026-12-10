@@ -2,6 +2,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { codigoError, detalleEn, sqlEn, useIdioma } from "@/lib/i18n";
 
 type Estado = "rojo" | "verde" | "gris";
 type Fila = {
@@ -15,42 +16,25 @@ type Fila = {
 };
 
 const SEVERIDAD = {
-  critico: { texto: "Crítico", clase: "bg-fuga text-fondo" },
-  alto: { texto: "Alto", clase: "border border-fuga text-fuga" },
-  medio: { texto: "Medio", clase: "border border-apagado text-apagado" },
+  critico: "bg-fuga text-fondo",
+  alto: "border border-fuga text-fuga",
+  medio: "border border-apagado text-apagado",
 };
 
 function Etiqueta({ s }: { s: Fila["severidad"] }) {
+  const { t } = useIdioma();
   if (!s) return null;
   return (
     <span
-      className={`ml-2 inline-block rounded px-1.5 py-0.5 align-middle font-mono text-[0.7rem] font-bold ${SEVERIDAD[s].clase}`}
+      className={`ml-2 inline-block rounded px-1.5 py-0.5 align-middle font-mono text-[0.7rem] font-bold ${SEVERIDAD[s]}`}
     >
-      {SEVERIDAD[s].texto}
+      {t.severidad[s]}
     </span>
   );
 }
 
-const ATAQUES: Record<string, string> = {
-  A1: "Un desconocido lee",
-  A2: "Beto lee datos de otros",
-  A3: "Beto edita datos de otros",
-  A4: "Beto se sube de rango",
-};
-const POR_QUE: Record<string, string> = {
-  A1: "La política de lectura deja pasar a quien no inició sesión. La clave pública viaja en tu frontend: cualquiera la copia y lee esta tabla.",
-  A2: "La política de lectura chequea que haya una sesión, no que la fila sea de quien la pide. Cualquier usuario logueado ve las filas de todos.",
-  A3: "La política de update no compara el dueño de la fila con quien edita. Cualquier usuario logueado puede pisar datos ajenos.",
-  A4: "RLS decide qué filas se pueden editar, no qué columnas. Si el usuario puede editar su fila, también puede cambiarse las columnas sensibles.",
-};
 // Líneas del log en vivo: qué intenta Beto y cómo le fue. Solo nombres de tablas, nunca datos.
 type Linea = { id: number; tipo: "intento" | Estado | "info"; texto: string };
-const INTENTO: Record<string, (t: string) => string> = {
-  A1: (t) => `Un desconocido intenta leer ${t}…`,
-  A2: (t) => `Beto intenta leer filas de otros en ${t}…`,
-  A3: (t) => `Beto intenta editar una fila ajena en ${t}…`,
-  A4: (t) => `Beto intenta cambiarse columnas sensibles en ${t}…`,
-};
 const COLOR_LINEA: Record<Linea["tipo"], string> = {
   intento: "text-apagado",
   info: "text-gris",
@@ -74,6 +58,7 @@ function Terminal({
   corriendo: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const { t } = useIdioma();
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });
   }, [lineas.length]);
@@ -85,7 +70,7 @@ function Terminal({
           aria-hidden
         />
         <span className="text-xs text-apagado">
-          {corriendo ? "Ataque en curso" : "Log del ataque"}
+          {corriendo ? t.logEnCurso : t.log}
         </span>
       </div>
       <div
@@ -145,6 +130,11 @@ const campo =
 type Props = { oauth: boolean; conectado: boolean; errorOAuth: string };
 
 export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
+  const { t, idioma } = useIdioma();
+  const ATAQUES = t.ataques;
+  const tx = t; // en la grilla `t` es el nombre de la tabla
+  const detalle = (f: Fila) => (idioma === "en" ? detalleEn(f) : f.detalle);
+  const sql = (f: Fila) => (idioma === "en" ? sqlEn(f.arreglo ?? "") : (f.arreglo ?? ""));
   const [manual, setManual] = useState(!oauth);
   const [proyectos, setProyectos] = useState<
     { ref: string; name: string }[] | null
@@ -161,6 +151,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   const [copiado, setCopiado] = useState<number | null>(null);
   const [lineas, setLineas] = useState<Linea[]>([]);
   const [corriendo, setCorriendo] = useState(false);
+  // Código de error (ver DIC.errores); se muestra en el idioma elegido.
   const [error, setError] = useState(errorOAuth);
 
   useEffect(() => {
@@ -168,11 +159,11 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     fetch("/api/proyectos")
       .then((r) => r.json())
       .then((j) => {
-        if (j.error) return setError(j.error);
+        if (j.error) return setError(codigoError(j.error));
         setProyectos(j);
         setRef(j[0]?.ref ?? "");
       })
-      .catch(() => setError("No pude traer tus proyectos de Supabase."));
+      .catch(() => setError("proyectos"));
   }, [oauth, conectado]);
 
   async function atacar(e?: React.FormEvent) {
@@ -183,10 +174,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     const log = (tipo: Linea["tipo"], texto: string) =>
       setLineas((prev) => [...prev, { id: n++, tipo, texto }]);
     setLineas([]);
-    log(
-      "info",
-      "Leyendo el mapa de tablas y creando a Beto, un usuario de prueba",
-    );
+    log("info", t.logInicio);
     setError("");
     setCorriendo(true);
     const agregar = (f: Fila) =>
@@ -199,14 +187,16 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     const canal = colador
       .channel(`scan:${scanId}`)
       .on("broadcast", { event: "intento" }, ({ payload }) =>
-        log("intento", INTENTO[payload.ataque]?.(payload.tabla) ?? ""),
+        log("intento", t.intento[payload.ataque]?.(payload.tabla) ?? ""),
       )
       .on("broadcast", { event: "resultado" }, ({ payload }) => {
         const f = payload as Fila;
         agregar(f);
         log(
           f.estado,
-          f.estado === "verde" ? "Bloqueado." : f.detalle.replaceAll("`", ""),
+          f.estado === "verde"
+            ? t.logBloqueado
+            : detalle(f).replaceAll("`", ""),
         );
       });
     await new Promise<void>((ok) => canal.subscribe(() => ok()));
@@ -222,22 +212,18 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         ),
       });
       const json = await res.json();
-      if (json.error) setError(json.error);
+      if (json.error) setError(codigoError(json.error));
       // La respuesta trae todas las filas en orden: corrige cualquier Broadcast perdido.
       if (Array.isArray(json.filas)) {
         setFilas(json.filas);
         const r = json.filas.filter((f: Fila) => f.estado === "rojo").length;
         log(
           "info",
-          json.error
-            ? "El escaneo se cortó."
-            : `Listo: ${r} de ${json.filas.length} en rojo. Beto ya fue borrado.`,
+          json.error ? t.logCortado : t.logListo(r, json.filas.length),
         );
       }
     } catch {
-      setError(
-        "No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.",
-      );
+      setError("sinConexion");
     } finally {
       setCorriendo(false);
       colador.removeChannel(canal);
@@ -267,7 +253,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   }
 
   async function copiar(f: Fila) {
-    await navigator.clipboard.writeText(f.arreglo ?? "");
+    await navigator.clipboard.writeText(sql(f));
     setCopiado(f.id);
   }
 
@@ -279,18 +265,15 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
             href="/api/auth/supabase/login"
             className="pulsable ancho block w-full rounded-md bg-sellado px-6 py-4 text-center font-mono text-lg font-bold text-fondo hover:bg-[#74e9a4] sm:text-xl"
           >
-            Conectar con Supabase
+            {t.conectar}
           </a>
-          <p className="text-sm text-apagado">
-            Elegís qué proyectos autorizar. Colador pide las claves en el
-            servidor solo mientras ataca y no las guarda.
-          </p>
+          <p className="text-sm text-apagado">{t.conectarAyuda}</p>
           <button
             type="button"
             onClick={() => setManual(true)}
             className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
           >
-            Usar claves manualmente
+            {t.usarClaves}
           </button>
         </div>
       ) : (
@@ -303,7 +286,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         >
           {!manual ? (
             <label className="block space-y-1.5">
-              <span className="text-sm text-apagado">Proyecto a atacar</span>
+              <span className="text-sm text-apagado">{t.proyecto}</span>
               <span className="flex gap-3">
                 <select
                   required
@@ -312,9 +295,9 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   disabled={!proyectos}
                   className={`${campo} min-w-0`}
                 >
-                  {!proyectos && <option>Cargando tus proyectos…</option>}
+                  {!proyectos && <option>{t.cargandoProyectos}</option>}
                   {proyectos?.length === 0 && (
-                    <option value="">No autorizaste ningún proyecto</option>
+                    <option value="">{t.sinProyectos}</option>
                   )}
                   {proyectos?.map((p) => (
                     <option key={p.ref} value={p.ref}>
@@ -327,14 +310,14 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   onClick={desconectar}
                   className="pulsable shrink-0 rounded-md border border-linea px-4 text-sm text-apagado hover:border-texto hover:text-texto"
                 >
-                  Desconectar
+                  {t.desconectar}
                 </button>
               </span>
             </label>
           ) : (
             <>
               <label className="block space-y-1.5">
-                <span className="text-sm text-apagado">URL del proyecto</span>
+                <span className="text-sm text-apagado">{t.url}</span>
                 <input
                   required
                   inputMode="url"
@@ -346,9 +329,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               </label>
               <div className="grid gap-5 sm:grid-cols-2">
                 <label className="block space-y-1.5">
-                  <span className="text-sm text-apagado">
-                    Clave pública (anon o publishable)
-                  </span>
+                  <span className="text-sm text-apagado">{t.clavePublica}</span>
                   <input
                     required
                     value={publica}
@@ -359,9 +340,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   />
                 </label>
                 <label className="block space-y-1.5">
-                  <span className="text-sm text-apagado">
-                    Clave secreta (service_role o secret)
-                  </span>
+                  <span className="text-sm text-apagado">{t.claveSecreta}</span>
                   <input
                     required
                     type="password"
@@ -373,9 +352,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                 </label>
               </div>
               <p className="border-l-2 border-sellado pl-3 text-sm leading-relaxed text-apagado">
-                La clave secreta es la prueba de que el proyecto es tuyo. Se usa
-                solo durante el escaneo y no se guarda. Recomendado: probá
-                contra un branch o un proyecto de staging.
+                {t.avisoClave}
               </p>
             </>
           )}
@@ -387,13 +364,13 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               onChange={(e) => setConfirmo(e.target.checked)}
               className="mt-0.5 size-5 shrink-0 accent-sellado"
             />
-            Confirmo que este proyecto es mío o tengo permiso para probarlo
+            {t.confirmo}
           </label>
           <button
             disabled={corriendo}
             className="pulsable ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
           >
-            {corriendo ? "Atacando…" : "Atacar mi proyecto"}
+            {corriendo ? t.atacando : t.atacar}
           </button>
           {oauth && (
             <button
@@ -401,7 +378,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               onClick={() => setManual(!manual)}
               className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
             >
-              {manual ? "Conectar con Supabase" : "Usar claves manualmente"}
+              {manual ? t.conectar : t.usarClaves}
             </button>
           )}
         </form>
@@ -413,14 +390,14 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           className="aparece rounded-lg border border-fuga/60 bg-fuga/10 p-5"
         >
           <p className="font-mono text-sm font-bold text-fuga">
-            El escaneo se cortó
+            {t.escaneoCortado}
           </p>
-          <p className="mt-1.5">{error}</p>
+          <p className="mt-1.5">{t.errores[error] ?? t.errores.generico}</p>
         </div>
       )}
 
       {(corriendo || filas.length > 0) && (
-        <section aria-label="Resultados" className="space-y-8">
+        <section aria-label={t.resultados} className="space-y-8">
           <div className="perforado grid gap-8 rounded-lg border border-linea p-6 sm:p-10 md:grid-cols-[1fr_16rem] md:items-end">
             <div>
               <p
@@ -439,14 +416,11 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                 )}
               </p>
               <p className="mt-3 text-xl font-semibold sm:text-2xl">
-                {filas.length === 0
-                  ? "Esperando el primer resultado"
-                  : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
+                {filas.length === 0 ? t.esperando : t.enRojo(rojos)}
               </p>
               {criticos > 0 && (
                 <p className="mt-2 font-semibold text-fuga">
-                  {criticos} {criticos === 1 ? "filtra" : "filtran"} datos
-                  personales
+                  {t.criticos(criticos)}
                 </p>
               )}
               <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
@@ -465,9 +439,9 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               <dl className="grid grid-cols-3 gap-4 md:grid-cols-1 md:gap-3">
                 {(
                   [
-                    ["rojo", "Fugas"],
-                    ["verde", "Bloqueadas"],
-                    ["gris", "Sin probar"],
+                    ["rojo", t.fugas],
+                    ["verde", t.bloqueadas],
+                    ["gris", t.sinProbar],
                   ] as const
                 ).map(([estado, nombre]) => (
                   <div
@@ -489,8 +463,10 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               </dl>
               {previo && (
                 <p className="text-sm text-apagado">
-                  Antes: {previo.filter((f) => f.estado === "rojo").length} de{" "}
-                  {previo.length} en rojo
+                  {t.antes(
+                    previo.filter((f) => f.estado === "rojo").length,
+                    previo.length,
+                  )}
                 </p>
               )}
               {!corriendo && filas.length > 0 && (
@@ -499,7 +475,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   onClick={volverAAtacar}
                   className="pulsable ancho w-full rounded-md border border-texto px-5 py-3 font-mono font-bold hover:bg-texto hover:text-fondo"
                 >
-                  Volver a atacar
+                  {t.volver}
                 </button>
               )}
             </div>
@@ -512,7 +488,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           {tablas.length > 0 && (
             <div className="divide-y divide-linea rounded-lg border border-linea">
               <div className="hidden gap-4 px-5 py-3 text-xs text-apagado md:grid md:grid-cols-[9rem_repeat(4,1fr)]">
-                <span>Tabla</span>
+                <span>{t.tabla}</span>
                 {Object.entries(ATAQUES).map(([a, n]) => (
                   <span key={a}>
                     <span className="font-mono text-gris">{a}</span> {n}
@@ -540,18 +516,18 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                           <p className="flex gap-2">
                             <span aria-label={f.estado}>{ICONO[f.estado]}</span>
                             <span>
-                              <Detalle texto={f.detalle} />
+                              <Detalle texto={detalle(f)} />
                               <Etiqueta s={f.severidad} />
                               {p && f && p.estado !== f.estado && (
                                 <span className="mt-1 block font-mono text-xs text-gris">
-                                  antes {ICONO[p.estado]}
+                                  {tx.antesCelda} {ICONO[p.estado]}
                                 </span>
                               )}
                             </span>
                           </p>
                         ) : (
                           <p className="text-gris">
-                            {corriendo ? "…" : "No aplica"}
+                            {corriendo ? "…" : tx.noAplica}
                           </p>
                         )}
                       </div>
@@ -564,13 +540,8 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
 
           {rojas.length > 0 && !corriendo && (
             <div className="space-y-5">
-              <h2 className="text-2xl font-semibold">
-                Cómo cerrar cada agujero
-              </h2>
-              <p className="max-w-2xl text-apagado">
-                Copiá el SQL, corrélo en el SQL Editor de tu proyecto y volvé a
-                atacar para confirmar que quedó en verde.
-              </p>
+              <h2 className="text-2xl font-semibold">{t.comoCerrar}</h2>
+              <p className="max-w-2xl text-apagado">{t.comoCerrarAyuda}</p>
               {rojas.map((f) => (
                 <article
                   key={f.id}
@@ -581,25 +552,25 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                     {ATAQUES[f.ataque]}
                     <Etiqueta s={f.severidad} />
                   </h3>
-                  <p className="mt-3 text-sm font-semibold">Por qué pasa</p>
+                  <p className="mt-3 text-sm font-semibold">{t.porQuePasa}</p>
                   <p className="mt-1 max-w-2xl text-sm leading-relaxed text-apagado">
-                    {POR_QUE[f.ataque]}
+                    {t.porQue[f.ataque]}
                   </p>
                   <div className="mt-4 overflow-hidden rounded-md border border-linea bg-fondo">
                     <div className="flex items-center justify-between border-b border-linea px-4 py-2">
                       <span className="text-xs text-apagado">
-                        SQL del arreglo
+                        {t.sqlArreglo}
                       </span>
                       <button
                         type="button"
                         onClick={() => copiar(f)}
                         className="pulsable rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
                       >
-                        {copiado === f.id ? "Copiado" : "Copiar"}
+                        {copiado === f.id ? t.copiado : t.copiar}
                       </button>
                     </div>
                     <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-texto">
-                      {f.arreglo}
+                      {sql(f)}
                     </pre>
                   </div>
                 </article>

@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 import { Logo } from "./logo";
 
-export const alt = "Colador: el Advisor te dice si la puerta tiene cerradura. Colador prueba con la llave de otro.";
+export const alt = "Colador: the Advisor tells you if the door has a lock. Colador tries someone else's key.";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -30,14 +30,14 @@ export default function OpenGraph() {
         </div>
         <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 48 }}>
           <div style={{ display: "flex", fontSize: 58, fontWeight: 700, lineHeight: 1.08, maxWidth: 720, letterSpacing: -1.5 }}>
-            El Advisor te dice si la puerta tiene cerradura. Colador prueba con la llave de otro.
+            The Advisor tells you if the door has a lock. Colador tries someone else&apos;s key.
           </div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
             <div style={{ display: "flex", alignItems: "baseline" }}>
               <span style={{ fontSize: 190, fontWeight: 800, color: "#ff5a45", lineHeight: 1 }}>3</span>
               <span style={{ fontSize: 96, fontWeight: 800, color: "#8c9888" }}>/9</span>
             </div>
-            <span style={{ fontSize: 30, color: "#8c9888" }}>pruebas en rojo</span>
+            <span style={{ fontSize: 30, color: "#8c9888" }}>checks failed</span>
             <div style={{ display: "flex", gap: 10, marginTop: 18 }}>
               {HOYOS.map((c, i) => (
                 <div key={i} style={{ width: 22, height: 22, borderRadius: 11, background: c }} />
