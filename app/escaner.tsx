@@ -193,7 +193,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         <div className="space-y-4 rounded-lg border border-linea bg-panel p-5 sm:p-7">
           <a
             href="/api/auth/supabase/login"
-            className="ancho block w-full rounded-md bg-sellado px-6 py-4 text-center font-mono text-lg font-bold text-fondo hover:bg-[#74e9a4] sm:text-xl"
+            className="pulsable ancho block w-full rounded-md bg-sellado px-6 py-4 text-center font-mono text-lg font-bold text-fondo hover:bg-[#74e9a4] sm:text-xl"
           >
             Conectar con Supabase
           </a>
@@ -206,7 +206,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
             onClick={() => setManual(true)}
             className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
           >
-            usar claves manualmente
+            Usar claves manualmente
           </button>
         </div>
       ) : (
@@ -298,7 +298,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           </label>
           <button
             disabled={corriendo}
-            className="ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo transition-colors hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
+            className="pulsable ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
           >
             {corriendo ? "Atacando…" : "Atacar mi proyecto"}
           </button>
@@ -308,7 +308,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               onClick={() => setManual(!manual)}
               className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
             >
-              {manual ? "conectar con Supabase" : "usar claves manualmente"}
+              {manual ? "Conectar con Supabase" : "Usar claves manualmente"}
             </button>
           )}
         </form>
@@ -328,75 +328,104 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
 
       {(corriendo || filas.length > 0) && (
         <section aria-label="Resultados" className="space-y-8">
-          <div className="perforado rounded-lg border border-linea p-6 sm:p-10">
-            <p
-              aria-live="polite"
-              className="ancho font-mono leading-none font-extrabold"
-            >
-              <span
-                className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}
+          <div className="perforado grid gap-8 rounded-lg border border-linea p-6 sm:p-10 md:grid-cols-[1fr_16rem] md:items-end">
+            <div>
+              <p
+                aria-live="polite"
+                className="ancho font-mono leading-none font-extrabold"
               >
-                {filas.length ? rojos : "–"}
-              </span>
-              {filas.length > 0 && (
-                <span className="text-5xl text-apagado sm:text-7xl">
-                  /{filas.length}
-                </span>
-              )}
-            </p>
-            <p className="mt-3 text-xl font-semibold sm:text-2xl">
-              {filas.length === 0
-                ? "Esperando el primer resultado"
-                : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
-            </p>
-            {criticos > 0 && (
-              <p className="mt-2 font-semibold text-fuga">
-                {criticos} {criticos === 1 ? "filtra" : "filtran"} datos
-                personales
-              </p>
-            )}
-            <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
-              {filas.map((f) => (
                 <span
-                  key={f.id}
-                  className={`aparece size-4 rounded-full ${AGUJERO[f.estado]}`}
-                />
-              ))}
+                  className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}
+                >
+                  {filas.length ? rojos : "–"}
+                </span>
+                {filas.length > 0 && (
+                  <span className="text-5xl text-apagado sm:text-7xl">
+                    /{filas.length}
+                  </span>
+                )}
+              </p>
+              <p className="mt-3 text-xl font-semibold sm:text-2xl">
+                {filas.length === 0
+                  ? "Esperando el primer resultado"
+                  : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
+              </p>
+              {criticos > 0 && (
+                <p className="mt-2 font-semibold text-fuga">
+                  {criticos} {criticos === 1 ? "filtra" : "filtran"} datos
+                  personales
+                </p>
+              )}
+              <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
+                {filas.map((f) => (
+                  <span
+                    key={f.id}
+                    className={`agujero size-4 rounded-full ${AGUJERO[f.estado]}`}
+                  />
+                ))}
+                {corriendo && (
+                  <span className="size-4 rounded-full border border-dashed border-apagado" />
+                )}
+              </div>
               {corriendo && (
-                <span className="size-4 rounded-full border border-dashed border-apagado" />
+                <p className="cursor mt-6 font-mono text-sm text-apagado">
+                  {ultima
+                    ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando`
+                    : "Leyendo el mapa de tablas y creando a Beto"}
+                </p>
               )}
             </div>
-            {previo && (
-              <p className="mt-4 font-mono text-sm text-apagado">
-                Antes: {previo.filter((f) => f.estado === "rojo").length} de{" "}
-                {previo.length} en rojo
-              </p>
-            )}
-            {!corriendo && filas.length > 0 && (
-              <button
-                type="button"
-                onClick={volverAAtacar}
-                className="ancho mt-6 rounded-md border border-texto px-5 py-3 font-mono font-bold hover:bg-texto hover:text-fondo"
-              >
-                Volver a atacar
-              </button>
-            )}
-            {corriendo && (
-              <p className="cursor mt-6 font-mono text-sm text-apagado">
-                {ultima
-                  ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando`
-                  : "Leyendo el mapa de tablas y creando a Beto"}
-              </p>
-            )}
+            <div className="space-y-4 md:border-l md:border-linea md:pl-8">
+              <dl className="grid grid-cols-3 gap-4 md:grid-cols-1 md:gap-3">
+                {(
+                  [
+                    ["rojo", "Fugas"],
+                    ["verde", "Bloqueadas"],
+                    ["gris", "Sin probar"],
+                  ] as const
+                ).map(([estado, nombre]) => (
+                  <div
+                    key={estado}
+                    className="flex flex-col-reverse gap-1 md:flex-row md:items-baseline md:justify-between"
+                  >
+                    <dt className="flex items-center gap-2 text-sm text-apagado">
+                      <span
+                        className={`size-2.5 shrink-0 rounded-full ${AGUJERO[estado]}`}
+                        aria-hidden
+                      />
+                      {nombre}
+                    </dt>
+                    <dd className="font-mono text-2xl font-bold tabular-nums">
+                      {filas.filter((f) => f.estado === estado).length}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {previo && (
+                <p className="text-sm text-apagado">
+                  Antes: {previo.filter((f) => f.estado === "rojo").length} de{" "}
+                  {previo.length} en rojo
+                </p>
+              )}
+              {!corriendo && filas.length > 0 && (
+                <button
+                  type="button"
+                  onClick={volverAAtacar}
+                  className="pulsable ancho w-full rounded-md border border-texto px-5 py-3 font-mono font-bold hover:bg-texto hover:text-fondo"
+                >
+                  Volver a atacar
+                </button>
+              )}
+            </div>
           </div>
 
           {tablas.length > 0 && (
             <div className="divide-y divide-linea rounded-lg border border-linea">
-              <div className="hidden gap-4 px-5 py-3 font-mono text-xs text-apagado md:grid md:grid-cols-[9rem_repeat(4,1fr)]">
+              <div className="hidden gap-4 px-5 py-3 text-xs text-apagado md:grid md:grid-cols-[9rem_repeat(4,1fr)]">
                 <span>Tabla</span>
                 {Object.entries(ATAQUES).map(([a, n]) => (
                   <span key={a}>
-                    {a} {n}
+                    <span className="font-mono text-gris">{a}</span> {n}
                   </span>
                 ))}
               </div>
@@ -414,8 +443,8 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                         key={a}
                         className={`text-sm leading-snug ${f?.estado === "rojo" ? "text-texto" : "text-apagado"}`}
                       >
-                        <p className="mb-1 font-mono text-xs text-gris md:hidden">
-                          {a} {n}
+                        <p className="mb-1 text-xs text-gris md:hidden">
+                          <span className="font-mono">{a}</span> {n}
                         </p>
                         {f ? (
                           <p className="flex gap-2">
@@ -474,7 +503,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                       <button
                         type="button"
                         onClick={() => copiar(f)}
-                        className="rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
+                        className="pulsable rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
                       >
                         {copiado === f.id ? "Copiado" : "Copiar"}
                       </button>
