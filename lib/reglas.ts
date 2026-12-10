@@ -14,7 +14,9 @@ export function tablasDesdeOpenApi(spec: unknown): Tabla[] {
   return Object.entries(defs).map(([nombre, d]) => {
     const props = Object.entries(d.properties ?? {});
     // PostgREST marca la clave primaria con "<pk/>" en la descripción de la columna.
-    const pk = props.find(([, p]) => p?.description?.includes("<pk/>"))?.[0] ?? null;
+    // Con clave compuesta no hay forma segura de apuntar a una sola fila: se saltean A3/A4.
+    const pks = props.filter(([, p]) => p?.description?.includes("<pk/>"));
+    const pk = pks.length === 1 ? pks[0][0] : null;
     return { nombre, columnas: props.map(([c]) => c), pk };
   });
 }
@@ -81,7 +83,7 @@ export function evaluarA3(tabla: string, r: Prueba): Resultado {
   if ("error" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: ${r.error}` };
   if ("sinFila" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: \`${tabla}\` no tiene filas de otros usuarios.` };
   if ("bloqueado" in r || !r.escribio) return { ...base, estado: "verde", detalle: `Beto no pudo editar filas de otros usuarios en \`${tabla}\`.` };
-  return { ...base, estado: "rojo", detalle: `Beto tiene permiso para editar filas de otros usuarios en \`${tabla}\` (probado sin cambiar nada).` };
+  return { ...base, estado: "rojo", detalle: `Beto tiene permiso para editar filas de otros usuarios en \`${tabla}\` (probado reescribiendo el mismo valor).` };
 }
 
 // A4 · Beto se sube de rango: `permitidas` = columnas sensibles de su propia fila que pudo escribir.
@@ -90,12 +92,15 @@ export function evaluarA4(tabla: string, r: { permitidas: string[] } | { sinFila
   if ("error" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: ${r.error}` };
   if ("sinFila" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: Beto no tiene una fila propia en \`${tabla}\`.` };
   if (r.permitidas.length === 0) return { ...base, estado: "verde", detalle: `Beto no pudo tocar columnas sensibles de \`${tabla}\`.` };
-  return { ...base, estado: "rojo", detalle: `Beto puede cambiarse ${r.permitidas.map((c) => `\`${c}\``).join(", ")} en \`${tabla}\` (probado sin cambiar nada).` };
+  return { ...base, estado: "rojo", detalle: `Beto puede cambiarse ${r.permitidas.map((c) => `\`${c}\``).join(", ")} en \`${tabla}\` (probado reescribiendo el mismo valor).` };
 }
 
 // SQL del arreglo para un rojo: solo usa nombres de tabla y columnas.
 // Para A2/A3 reemplaza las políticas de ese comando por una que compara el dueño con quien pide.
 export function sqlArreglo(ataque: Ataque, t: Tabla, dueno: string | null): string {
+  // Nombres con saltos de línea o $ podrían escaparse de un comentario o del bloque do: no se arma SQL.
+  if ([t.nombre, dueno ?? "", ...t.columnas].some((n) => /[\r\n$]/.test(n)))
+    return `-- La tabla tiene nombres con caracteres especiales: armá el arreglo a mano.`;
   const tabla = `public.${ident(t.nombre)}`;
   const reemplazar = (cmd: "SELECT" | "UPDATE") =>
     [

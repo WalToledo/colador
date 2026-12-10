@@ -4,6 +4,8 @@ import { API, COOKIE_TOKEN, elegirClaves, REF } from "@/lib/oauth";
 import { escanear, type ConArreglo } from "@/lib/motor";
 import { urlValida } from "@/lib/reglas";
 
+export const maxDuration = 300;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: Request) {
@@ -34,6 +36,10 @@ export async function POST(req: Request) {
   const colador = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  // Un scan_id que ya tiene resultados no se reusa: nadie puede meter filas en el escaneo de otro.
+  const usado = await colador.from("resultados").select("id", { count: "exact", head: true }).eq("scan_id", scanId);
+  if (usado.error || usado.count) return Response.json({ error: "scan_id inválido." }, { status: 400 });
+
   const guardar = async (r: ConArreglo) => {
     const { error } = await colador.from("resultados").insert({ scan_id: scanId, ...r });
     if (error) throw new Error("No pude guardar un resultado.");

@@ -11,6 +11,11 @@ describe("descubrimiento", () => {
     expect(tablasDesdeOpenApi({})).toEqual([]);
   });
 
+  it("con clave primaria compuesta no hay pk", () => {
+    const pk = { description: "<pk/>" };
+    expect(tablasDesdeOpenApi({ definitions: { t: { properties: { tenant_id: pk, id: pk } } } })[0].pk).toBeNull();
+  });
+
   it("detecta la columna dueña", () => {
     expect(detectarDueno({ nombre: "pedidos", columnas: ["id", "user_id"] })).toBe("user_id");
     expect(detectarDueno({ nombre: "posts", columnas: ["id", "author_id"] })).toBe("author_id");
@@ -49,7 +54,7 @@ describe("rojo o verde", () => {
   });
 
   it("A4: columnas sensibles escribibles son rojo", () => {
-    expect(evaluarA4("perfiles", { permitidas: ["is_admin"] })).toMatchObject({ estado: "rojo", detalle: "Beto puede cambiarse `is_admin` en `perfiles` (probado sin cambiar nada)." });
+    expect(evaluarA4("perfiles", { permitidas: ["is_admin"] })).toMatchObject({ estado: "rojo", detalle: "Beto puede cambiarse `is_admin` en `perfiles` (probado reescribiendo el mismo valor)." });
     expect(evaluarA4("perfiles", { permitidas: [] }).estado).toBe("verde");
     expect(evaluarA4("perfiles", { sinFila: true }).estado).toBe("gris");
   });
@@ -80,6 +85,12 @@ describe("SQL del arreglo", () => {
       "-- RLS decide qué filas, no qué columnas: se permite editar solo las columnas no sensibles.\nrevoke update on public.perfiles from authenticated;\ngrant update (nombre) on public.perfiles to authenticated;",
     );
   });
+  it("no arma SQL con nombres que podrían inyectar", () => {
+    const t = { nombre: "x\ndrop table y; --", columnas: ["id"], pk: "id" };
+    expect(sqlArreglo("A2", t, "id")).toBe("-- La tabla tiene nombres con caracteres especiales: armá el arreglo a mano.");
+    expect(sqlArreglo("A2", { nombre: "a$$b", columnas: [], pk: "id" }, "user_id")).toContain("a mano");
+  });
+
   it("A1 sin dueño habilita RLS", () => {
     expect(sqlArreglo("A1", { nombre: "Mi Tabla", columnas: [], pk: null }, null)).toContain('alter table public."Mi Tabla" enable row level security;');
   });

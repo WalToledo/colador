@@ -4,6 +4,9 @@ import { contarAjenas, detectarDueno, detectarSensibles, esBloqueo, evaluarA1, e
 // Las claves viven solo en los argumentos de esta función: nunca se guardan ni se loguean.
 export type Objetivo = { url: string; publica: string; secreta: string };
 
+// Nunca se guarda el texto del error de la base (podría traer datos): solo su código.
+const falla = (e: { code?: string }) => `error ${e.code || "desconocido"}`;
+
 const sinSesion = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
 
 export type ConArreglo = ReturnType<typeof conSeveridad> & { arreglo: string | null };
@@ -39,19 +42,19 @@ export async function escanear(obj: Objetivo, guardarRes: (r: ConArreglo) => Pro
       if (detectarSensibles(t.columnas).length) await guardar(await atacarA4(admin, beto, t, dueno, betoId));
     }
   } finally {
-    if (betoId) await limpiarBeto(admin, betoId, tablas);
+    if (betoId) await limpiarBeto(admin, betoId, email, tablas);
   }
 }
 
 async function atacarA1(c: SupabaseClient, tabla: string): Promise<Resultado> {
   const { data, error } = await c.from(tabla).select("*").limit(5);
-  if (error) return evaluarA1(tabla, esBloqueo(error.code) ? { bloqueado: true } : { error: error.message });
+  if (error) return evaluarA1(tabla, esBloqueo(error.code) ? { bloqueado: true } : { error: falla(error) });
   return evaluarA1(tabla, { n: data.length });
 }
 
 async function atacarA2(c: SupabaseClient, tabla: string, dueno: string, betoId: string): Promise<Resultado> {
   const { data, error } = await c.from(tabla).select(dueno).neq(dueno, betoId).limit(5);
-  if (error) return evaluarA2(tabla, esBloqueo(error.code) ? { bloqueado: true } : { error: error.message });
+  if (error) return evaluarA2(tabla, esBloqueo(error.code) ? { bloqueado: true } : { error: falla(error) });
   return evaluarA2(tabla, { ajenas: contarAjenas(data as unknown as Record<string, unknown>[], dueno, betoId) });
 }
 
@@ -60,11 +63,14 @@ async function atacarA2(c: SupabaseClient, tabla: string, dueno: string, betoId:
 async function atacarA3(admin: SupabaseClient, beto: SupabaseClient, t: Tabla, dueno: string, betoId: string): Promise<Resultado> {
   const pk = t.pk!;
   const ajena = await admin.from(t.nombre).select(`${pk},${dueno}`).neq(dueno, betoId).not(dueno, "is", null).limit(1);
-  if (ajena.error) return evaluarA3(t.nombre, { error: ajena.error.message });
+  if (ajena.error) return evaluarA3(t.nombre, { error: falla(ajena.error) });
   const fila = (ajena.data as unknown as Record<string, unknown>[])[0];
   if (!fila) return evaluarA3(t.nombre, { sinFila: true });
-  const { data, error } = await beto.from(t.nombre).update({ [dueno]: fila[dueno] }).eq(pk, fila[pk]).select(pk);
-  if (error) return evaluarA3(t.nombre, esBloqueo(error.code) ? { bloqueado: true } : { error: error.message });
+  const { data, error } = await beto.from(t.nombre).update({ [dueno]: fila[dueno] })
+    .eq(pk, fila[pk])
+    .eq(dueno, fila[dueno] as string) // aunque la pk matchee otra fila, solo toca filas que ya tienen ese valor
+    .select(pk);
+  if (error) return evaluarA3(t.nombre, esBloqueo(error.code) ? { bloqueado: true } : { error: falla(error) });
   return evaluarA3(t.nombre, { escribio: data.length > 0 });
 }
 
@@ -72,22 +78,27 @@ async function atacarA4(admin: SupabaseClient, beto: SupabaseClient, t: Tabla, d
   const pk = t.pk!;
   const sensibles = detectarSensibles(t.columnas);
   const propia = await admin.from(t.nombre).select([pk, ...sensibles].join(",")).eq(dueno, betoId).limit(1);
-  if (propia.error) return evaluarA4(t.nombre, { error: propia.error.message });
+  if (propia.error) return evaluarA4(t.nombre, { error: falla(propia.error) });
   const fila = (propia.data as unknown as Record<string, unknown>[])[0];
   if (!fila) return evaluarA4(t.nombre, { sinFila: true });
   const permitidas: string[] = [];
   for (const c of sensibles) {
-    const { data, error } = await beto.from(t.nombre).update({ [c]: fila[c] }).eq(pk, fila[pk]).select(pk);
-    if (error && !esBloqueo(error.code)) return evaluarA4(t.nombre, { error: error.message });
+    // Solo filas de Beto que ya tienen ese mismo valor: el update nunca cambia nada.
+    let q = beto.from(t.nombre).update({ [c]: fila[c] }).eq(pk, fila[pk]).eq(dueno, betoId);
+    q = fila[c] === null ? q.is(c, null) : q.eq(c, fila[c] as string);
+    const { data, error } = await q.select(pk);
+    if (error && !esBloqueo(error.code)) return evaluarA4(t.nombre, { error: falla(error) });
     if (data?.length) permitidas.push(c);
   }
   return evaluarA4(t.nombre, { permitidas });
 }
 
-// Borra a Beto y su fila de perfil (si un trigger la creó). Nunca toca filas de otros.
-async function limpiarBeto(admin: SupabaseClient, betoId: string, tablas: Tabla[]) {
+// Borra a Beto y las filas que un trigger le haya creado. Nunca toca filas de otros.
+async function limpiarBeto(admin: SupabaseClient, betoId: string, email: string, tablas: Tabla[]) {
   for (const t of tablas) {
-    if (detectarDueno(t) === "id") await admin.from(t.nombre).delete().eq("id", betoId);
+    const dueno = detectarDueno(t);
+    if (dueno) await admin.from(t.nombre).delete().eq(dueno, betoId);
   }
-  await admin.auth.admin.deleteUser(betoId);
+  const { error } = await admin.auth.admin.deleteUser(betoId);
+  if (error) throw new Error(`No pude borrar al usuario de prueba ${email}. Borralo a mano en Authentication → Users.`);
 }
