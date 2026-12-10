@@ -12,7 +12,7 @@ export function Encabezado() {
   const { t, idioma, cambiar } = useIdioma();
   return (
     <header className="flex items-center justify-between gap-4 border-b border-linea pb-4">
-      <p className="ancho flex items-center gap-2.5 font-mono text-lg font-bold tracking-tight">
+      <p className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
         <Logo size={30} /> Colador
       </p>
       <div className="flex items-center gap-4">

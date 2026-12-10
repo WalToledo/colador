@@ -389,7 +389,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           role="alert"
           className="aparece rounded-lg border border-fuga/60 bg-fuga/10 p-5"
         >
-          <p className="font-mono text-sm font-bold text-fuga">
+          <p className="text-sm font-semibold text-fuga">
             {t.escaneoCortado}
           </p>
           <p className="mt-1.5">{t.errores[error] ?? t.errores.generico}</p>
@@ -402,7 +402,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
             <div>
               <p
                 aria-live="polite"
-                className="ancho font-mono leading-none font-extrabold"
+                className="leading-none font-semibold tracking-tight tabular-nums"
               >
                 <span
                   className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}
