@@ -11,7 +11,25 @@ type Fila = {
   estado: Estado;
   detalle: string;
   arreglo: string | null;
+  severidad: "critico" | "alto" | "medio" | null;
 };
+
+const SEVERIDAD = {
+  critico: { texto: "Crítico", clase: "bg-fuga text-fondo" },
+  alto: { texto: "Alto", clase: "border border-fuga text-fuga" },
+  medio: { texto: "Medio", clase: "border border-apagado text-apagado" },
+};
+
+function Etiqueta({ s }: { s: Fila["severidad"] }) {
+  if (!s) return null;
+  return (
+    <span
+      className={`ml-2 inline-block rounded px-1.5 py-0.5 align-middle font-mono text-[0.7rem] font-bold ${SEVERIDAD[s].clase}`}
+    >
+      {SEVERIDAD[s].texto}
+    </span>
+  );
+}
 
 const ATAQUES: Record<string, string> = {
   A1: "Un desconocido lee",
@@ -151,6 +169,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     [filas],
   );
   const rojos = filas.filter((f) => f.estado === "rojo").length;
+  const criticos = filas.filter((f) => f.severidad === "critico").length;
   const celda = (t: string, a: string) =>
     filas.find((f) => f.tabla === t && f.ataque === a);
   const ultima = filas.at(-1);
@@ -330,6 +349,12 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                 ? "Esperando el primer resultado"
                 : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
             </p>
+            {criticos > 0 && (
+              <p className="mt-2 font-semibold text-fuga">
+                {criticos} {criticos === 1 ? "filtra" : "filtran"} datos
+                personales
+              </p>
+            )}
             <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
               {filas.map((f) => (
                 <span
@@ -397,6 +422,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                             <span aria-label={f.estado}>{ICONO[f.estado]}</span>
                             <span>
                               <Detalle texto={f.detalle} />
+                              <Etiqueta s={f.severidad} />
                               {p && f && p.estado !== f.estado && (
                                 <span className="mt-1 block font-mono text-xs text-gris">
                                   antes {ICONO[p.estado]}
@@ -434,6 +460,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   <h3 className="font-semibold">
                     <code className="font-mono text-fuga">{f.tabla}</code>{" "}
                     {ATAQUES[f.ataque]}
+                    <Etiqueta s={f.severidad} />
                   </h3>
                   <p className="mt-3 text-sm font-semibold">Por qué pasa</p>
                   <p className="mt-1 max-w-2xl text-sm leading-relaxed text-apagado">

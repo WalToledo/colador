@@ -1,12 +1,12 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { contarAjenas, detectarDueno, detectarSensibles, esBloqueo, evaluarA1, evaluarA2, evaluarA3, evaluarA4, sqlArreglo, tablasDesdeOpenApi, type Resultado, type Tabla } from "./reglas";
+import { contarAjenas, detectarDueno, detectarSensibles, esBloqueo, evaluarA1, evaluarA2, evaluarA3, evaluarA4, conSeveridad, sqlArreglo, tablasDesdeOpenApi, type Resultado, type Tabla } from "./reglas";
 
 // Las claves viven solo en los argumentos de esta función: nunca se guardan ni se loguean.
 export type Objetivo = { url: string; publica: string; secreta: string };
 
 const sinSesion = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
 
-export type ConArreglo = Resultado & { arreglo: string | null };
+export type ConArreglo = ReturnType<typeof conSeveridad> & { arreglo: string | null };
 
 export async function escanear(obj: Objetivo, guardarRes: (r: ConArreglo) => Promise<void>): Promise<void> {
   const res = await fetch(`${obj.url}/rest/v1/`, { headers: { apikey: obj.secreta } });
@@ -28,7 +28,8 @@ export async function escanear(obj: Objetivo, guardarRes: (r: ConArreglo) => Pro
     if (login.error) throw new Error(`No pude iniciar sesión con la clave pública: ${login.error.message}`);
 
     for (const t of tablas) {
-      const guardar = (r: Resultado) => guardarRes({ ...r, arreglo: r.estado === "rojo" ? sqlArreglo(r.ataque, t, detectarDueno(t)) : null });
+      const guardar = (r: Resultado) =>
+        guardarRes({ ...conSeveridad(r, t.columnas), arreglo: r.estado === "rojo" ? sqlArreglo(r.ataque, t, detectarDueno(t)) : null });
       await guardar(await atacarA1(anonimo, t.nombre));
       const dueno = detectarDueno(t);
       if (!dueno) continue;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sqlArreglo, evaluarA3, evaluarA4, contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
+import { conSeveridad, datosPersonales, sqlArreglo, evaluarA3, evaluarA4, contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
 
 describe("descubrimiento", () => {
   it("lee tablas y columnas del OpenAPI", () => {
@@ -82,5 +82,21 @@ describe("SQL del arreglo", () => {
   });
   it("A1 sin dueño habilita RLS", () => {
     expect(sqlArreglo("A1", { nombre: "Mi Tabla", columnas: [], pk: null }, null)).toContain('alter table public."Mi Tabla" enable row level security;');
+  });
+});
+
+describe("severidad", () => {
+  it("detecta datos personales por nombre de columna", () => {
+    expect(datosPersonales(["id", "user_email", "telefono", "monto"])).toEqual(["emails", "teléfonos"]);
+    expect(datosPersonales(["id", "monto"])).toEqual([]);
+  });
+  it("A2 rojo con emails es crítico y lo dice", () => {
+    const r = conSeveridad({ tabla: "clientes", ataque: "A2", estado: "rojo", detalle: "Beto leyó 3 filas de otros usuarios en `clientes`." }, ["id", "user_id", "email"]);
+    expect(r).toMatchObject({ severidad: "critico", detalle: "Beto leyó 3 filas con emails de otros usuarios en `clientes`." });
+  });
+  it("sin datos personales: A1 medio, el resto alto, verde sin severidad", () => {
+    expect(conSeveridad({ tabla: "t", ataque: "A1", estado: "rojo", detalle: "" }, ["id"]).severidad).toBe("medio");
+    expect(conSeveridad({ tabla: "t", ataque: "A4", estado: "rojo", detalle: "" }, ["email"]).severidad).toBe("alto");
+    expect(conSeveridad({ tabla: "t", ataque: "A2", estado: "verde", detalle: "" }, ["email"]).severidad).toBeNull();
   });
 });

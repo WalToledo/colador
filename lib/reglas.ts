@@ -129,3 +129,31 @@ export function sqlArreglo(ataque: Ataque, t: Tabla, dueno: string | null): stri
 function ident(n: string): string {
   return /^[a-z_][a-z0-9_]*$/.test(n) ? n : `"${n.replaceAll('"', '""')}"`;
 }
+
+export type Severidad = "critico" | "alto" | "medio";
+
+// Datos personales detectados por el nombre de la columna, nunca leyendo valores.
+const PERSONALES: [RegExp, string][] = [
+  [/e?mail/i, "emails"],
+  [/telefono|phone/i, "teléfonos"],
+  [/dni|documento/i, "documentos"],
+  [/direccion|address/i, "direcciones"],
+  [/nacimiento|birth/i, "fechas de nacimiento"],
+  [/nombre|name/i, "nombres"],
+];
+
+export function datosPersonales(columnas: string[]): string[] {
+  return PERSONALES.filter(([re]) => columnas.some((c) => re.test(c))).map(([, nombre]) => nombre);
+}
+
+// Un rojo de lectura (A1/A2) sobre una tabla con datos personales es crítico y el detalle lo dice.
+// Otros rojos: A1 sin datos personales es medio (puede ser pública a propósito), el resto alto.
+export function conSeveridad(r: Resultado, columnas: string[]): Resultado & { severidad: Severidad | null } {
+  if (r.estado !== "rojo") return { ...r, severidad: null };
+  const datos = r.ataque === "A1" || r.ataque === "A2" ? datosPersonales(columnas) : [];
+  if (datos.length) {
+    const lista = datos.length > 1 ? `${datos.slice(0, -1).join(", ")} y ${datos.at(-1)}` : datos[0];
+    return { ...r, severidad: "critico", detalle: r.detalle.replace(/(\d+ o más filas|\d+ filas?)/, `$1 con ${lista}`) };
+  }
+  return { ...r, severidad: r.ataque === "A1" ? "medio" : "alto" };
+}
