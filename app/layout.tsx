@@ -9,7 +9,7 @@ export const viewport: Viewport = { themeColor: "#0f120e" };
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://colador-rls.vercel.app"),
-  title: "Colador — atacá tu Supabase como otro usuario",
+  title: "Colador",
   description:
     "El Advisor te dice si la puerta tiene cerradura. Colador prueba con la llave de otro.",
 };
