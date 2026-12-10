@@ -1,10 +1,16 @@
 "use client";
 
 import { createClient } from "@supabase/supabase-js";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Estado = "rojo" | "verde" | "gris";
-type Fila = { id: number; tabla: string; ataque: string; estado: Estado; detalle: string };
+type Fila = {
+  id: number;
+  tabla: string;
+  ataque: string;
+  estado: Estado;
+  detalle: string;
+};
 
 const ATAQUES: Record<string, string> = {
   A1: "Un desconocido lee",
@@ -13,11 +19,19 @@ const ATAQUES: Record<string, string> = {
   A4: "Beto se sube de rango",
 };
 const ICONO: Record<Estado, string> = { rojo: "🔴", verde: "✅", gris: "⚪" };
-const AGUJERO: Record<Estado, string> = { rojo: "bg-fuga shadow-[0_0_12px_var(--color-fuga)]", verde: "bg-sellado", gris: "bg-gris" };
+const AGUJERO: Record<Estado, string> = {
+  rojo: "bg-fuga shadow-[0_0_12px_var(--color-fuga)]",
+  verde: "bg-sellado",
+  gris: "bg-gris",
+};
 
-const colador = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
-  auth: { persistSession: false },
-});
+const colador = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  {
+    auth: { persistSession: false },
+  },
+);
 
 // Los nombres entre `backticks` del detalle se muestran como código.
 function Detalle({ texto }: { texto: string }) {
@@ -39,7 +53,14 @@ function Detalle({ texto }: { texto: string }) {
 const campo =
   "w-full rounded-md border border-linea bg-fondo px-3 py-3 text-base text-texto placeholder:text-gris focus:border-sellado focus:outline-none";
 
-export default function Escaner() {
+type Props = { oauth: boolean; conectado: boolean; errorOAuth: string };
+
+export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
+  const [manual, setManual] = useState(!oauth);
+  const [proyectos, setProyectos] = useState<
+    { ref: string; name: string }[] | null
+  >(null);
+  const [ref, setRef] = useState("");
   // Las claves quedan solo en el estado de React: se pierden al cerrar la pestaña, nunca van a localStorage.
   const [url, setUrl] = useState("");
   const [publica, setPublica] = useState("");
@@ -47,7 +68,19 @@ export default function Escaner() {
   const [confirmo, setConfirmo] = useState(false);
   const [filas, setFilas] = useState<Fila[]>([]);
   const [corriendo, setCorriendo] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(errorOAuth);
+
+  useEffect(() => {
+    if (!oauth || !conectado) return;
+    fetch("/api/proyectos")
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.error) return setError(j.error);
+        setProyectos(j);
+        setRef(j[0]?.ref ?? "");
+      })
+      .catch(() => setError("No pude traer tus proyectos de Supabase."));
+  }, [oauth, conectado]);
 
   async function atacar(e: React.FormEvent) {
     e.preventDefault();
@@ -55,12 +88,22 @@ export default function Escaner() {
     setFilas([]);
     setError("");
     setCorriendo(true);
-    const agregar = (f: Fila) => setFilas((prev) => (prev.some((p) => p.id === f.id) ? prev : [...prev, f]));
+    const agregar = (f: Fila) =>
+      setFilas((prev) =>
+        prev.some((p) => p.id === f.id) ? prev : [...prev, f],
+      );
 
     const canal = colador
       .channel(`scan-${scanId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "resultados", filter: `scan_id=eq.${scanId}` }, (p) =>
-        agregar(p.new as Fila),
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "resultados",
+          filter: `scan_id=eq.${scanId}`,
+        },
+        (p) => agregar(p.new as Fila),
       );
     await new Promise<void>((ok) => canal.subscribe(() => ok()));
     // Realtime tarda un instante en empezar a mandar cambios después de SUBSCRIBED.
@@ -70,61 +113,172 @@ export default function Escaner() {
       const res = await fetch("/api/escanear", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, publica, secreta, confirmo, scanId }),
+        body: JSON.stringify(
+          manual
+            ? { url, publica, secreta, confirmo, scanId }
+            : { ref, confirmo, scanId },
+        ),
       });
       const json = await res.json();
       if (json.error) setError(json.error);
       // Por si Realtime se perdió alguna fila: traigo todo lo del escaneo al terminar.
-      const { data } = await colador.from("resultados").select("*").eq("scan_id", scanId).order("id");
+      const { data } = await colador
+        .from("resultados")
+        .select("*")
+        .eq("scan_id", scanId)
+        .order("id");
       data?.forEach(agregar);
     } catch {
-      setError("No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.");
+      setError(
+        "No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.",
+      );
     } finally {
       setCorriendo(false);
       colador.removeChannel(canal);
     }
   }
 
-  const tablas = useMemo(() => [...new Set(filas.map((f) => f.tabla))], [filas]);
+  const tablas = useMemo(
+    () => [...new Set(filas.map((f) => f.tabla))],
+    [filas],
+  );
   const rojos = filas.filter((f) => f.estado === "rojo").length;
-  const celda = (t: string, a: string) => filas.find((f) => f.tabla === t && f.ataque === a);
+  const celda = (t: string, a: string) =>
+    filas.find((f) => f.tabla === t && f.ataque === a);
   const ultima = filas.at(-1);
 
   return (
     <div className="mt-10 space-y-10">
-      <form onSubmit={atacar} className="space-y-5 rounded-lg border border-linea bg-panel p-5 sm:p-7">
-        <label className="block space-y-1.5">
-          <span className="text-sm text-apagado">URL del proyecto</span>
-          <input required inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" className={campo} />
-        </label>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-sm text-apagado">Clave pública (anon o publishable)</span>
-            <input required value={publica} onChange={(e) => setPublica(e.target.value)} autoComplete="off" spellCheck={false} className={`${campo} font-mono text-sm`} />
-          </label>
-          <label className="block space-y-1.5">
-            <span className="text-sm text-apagado">Clave secreta (service_role o secret)</span>
-            <input required type="password" value={secreta} onChange={(e) => setSecreta(e.target.value)} autoComplete="off" className={`${campo} font-mono text-sm`} />
-          </label>
+      {!manual && !conectado ? (
+        <div className="space-y-4 rounded-lg border border-linea bg-panel p-5 sm:p-7">
+          <a
+            href="/api/auth/supabase/login"
+            className="ancho block w-full rounded-md bg-sellado px-6 py-4 text-center font-mono text-lg font-bold text-fondo hover:bg-[#74e9a4] sm:text-xl"
+          >
+            Conectar con Supabase
+          </a>
+          <p className="text-sm text-apagado">
+            Elegís qué proyectos autorizar. Colador pide las claves en el
+            servidor solo mientras ataca y no las guarda.
+          </p>
+          <button
+            type="button"
+            onClick={() => setManual(true)}
+            className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
+          >
+            usar claves manualmente
+          </button>
         </div>
-        <p className="border-l-2 border-sellado pl-3 text-sm leading-relaxed text-apagado">
-          La clave secreta es la prueba de que el proyecto es tuyo. Se usa solo durante el escaneo y no se guarda. Recomendado: probá contra un branch o un proyecto de staging.
-        </p>
-        <label className="flex items-start gap-3 text-sm">
-          <input required type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-sellado" />
-          Confirmo que este proyecto es mío o tengo permiso para probarlo
-        </label>
-        <button
-          disabled={corriendo}
-          className="ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo transition-colors hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
+      ) : (
+        <form
+          onSubmit={atacar}
+          className="space-y-5 rounded-lg border border-linea bg-panel p-5 sm:p-7"
         >
-          {corriendo ? "Atacando…" : "Atacar mi proyecto"}
-        </button>
-      </form>
+          {!manual ? (
+            <label className="block space-y-1.5">
+              <span className="text-sm text-apagado">Proyecto a atacar</span>
+              <select
+                required
+                value={ref}
+                onChange={(e) => setRef(e.target.value)}
+                disabled={!proyectos}
+                className={campo}
+              >
+                {!proyectos && <option>Cargando tus proyectos…</option>}
+                {proyectos?.length === 0 && (
+                  <option value="">No autorizaste ningún proyecto</option>
+                )}
+                {proyectos?.map((p) => (
+                  <option key={p.ref} value={p.ref}>
+                    {p.name} ({p.ref})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <>
+              <label className="block space-y-1.5">
+                <span className="text-sm text-apagado">URL del proyecto</span>
+                <input
+                  required
+                  inputMode="url"
+                  value={url}
+                  onChange={(e) => setUrl(e.target.value)}
+                  placeholder="https://xxxx.supabase.co"
+                  className={campo}
+                />
+              </label>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <label className="block space-y-1.5">
+                  <span className="text-sm text-apagado">
+                    Clave pública (anon o publishable)
+                  </span>
+                  <input
+                    required
+                    value={publica}
+                    onChange={(e) => setPublica(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={`${campo} font-mono text-sm`}
+                  />
+                </label>
+                <label className="block space-y-1.5">
+                  <span className="text-sm text-apagado">
+                    Clave secreta (service_role o secret)
+                  </span>
+                  <input
+                    required
+                    type="password"
+                    value={secreta}
+                    onChange={(e) => setSecreta(e.target.value)}
+                    autoComplete="off"
+                    className={`${campo} font-mono text-sm`}
+                  />
+                </label>
+              </div>
+              <p className="border-l-2 border-sellado pl-3 text-sm leading-relaxed text-apagado">
+                La clave secreta es la prueba de que el proyecto es tuyo. Se usa
+                solo durante el escaneo y no se guarda. Recomendado: probá
+                contra un branch o un proyecto de staging.
+              </p>
+            </>
+          )}
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              required
+              type="checkbox"
+              checked={confirmo}
+              onChange={(e) => setConfirmo(e.target.checked)}
+              className="mt-0.5 size-5 shrink-0 accent-sellado"
+            />
+            Confirmo que este proyecto es mío o tengo permiso para probarlo
+          </label>
+          <button
+            disabled={corriendo}
+            className="ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo transition-colors hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
+          >
+            {corriendo ? "Atacando…" : "Atacar mi proyecto"}
+          </button>
+          {oauth && (
+            <button
+              type="button"
+              onClick={() => setManual(!manual)}
+              className="text-sm text-apagado underline underline-offset-4 hover:text-texto"
+            >
+              {manual ? "conectar con Supabase" : "usar claves manualmente"}
+            </button>
+          )}
+        </form>
+      )}
 
       {error && (
-        <div role="alert" className="aparece rounded-lg border border-fuga/60 bg-fuga/10 p-5">
-          <p className="font-mono text-sm font-bold text-fuga">El escaneo se cortó</p>
+        <div
+          role="alert"
+          className="aparece rounded-lg border border-fuga/60 bg-fuga/10 p-5"
+        >
+          <p className="font-mono text-sm font-bold text-fuga">
+            El escaneo se cortó
+          </p>
           <p className="mt-1.5">{error}</p>
         </div>
       )}
@@ -132,24 +286,42 @@ export default function Escaner() {
       {(corriendo || filas.length > 0) && (
         <section aria-label="Resultados" className="space-y-8">
           <div className="perforado rounded-lg border border-linea p-6 sm:p-10">
-            <p aria-live="polite" className="ancho font-mono leading-none font-extrabold">
-              <span className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}>
+            <p
+              aria-live="polite"
+              className="ancho font-mono leading-none font-extrabold"
+            >
+              <span
+                className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}
+              >
                 {filas.length ? rojos : "–"}
               </span>
-              {filas.length > 0 && <span className="text-5xl text-apagado sm:text-7xl">/{filas.length}</span>}
+              {filas.length > 0 && (
+                <span className="text-5xl text-apagado sm:text-7xl">
+                  /{filas.length}
+                </span>
+              )}
             </p>
             <p className="mt-3 text-xl font-semibold sm:text-2xl">
-              {filas.length === 0 ? "Esperando el primer resultado" : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
+              {filas.length === 0
+                ? "Esperando el primer resultado"
+                : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
             </p>
             <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
               {filas.map((f) => (
-                <span key={f.id} className={`aparece size-4 rounded-full ${AGUJERO[f.estado]}`} />
+                <span
+                  key={f.id}
+                  className={`aparece size-4 rounded-full ${AGUJERO[f.estado]}`}
+                />
               ))}
-              {corriendo && <span className="size-4 rounded-full border border-dashed border-apagado" />}
+              {corriendo && (
+                <span className="size-4 rounded-full border border-dashed border-apagado" />
+              )}
             </div>
             {corriendo && (
               <p className="cursor mt-6 font-mono text-sm text-apagado">
-                {ultima ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando` : "Leyendo el mapa de tablas y creando a Beto"}
+                {ultima
+                  ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando`
+                  : "Leyendo el mapa de tablas y creando a Beto"}
               </p>
             )}
           </div>
@@ -165,12 +337,18 @@ export default function Escaner() {
                 ))}
               </div>
               {tablas.map((t) => (
-                <div key={t} className="aparece grid gap-3 px-5 py-5 md:grid-cols-[9rem_repeat(4,1fr)] md:gap-4">
+                <div
+                  key={t}
+                  className="aparece grid gap-3 px-5 py-5 md:grid-cols-[9rem_repeat(4,1fr)] md:gap-4"
+                >
                   <p className="font-mono font-bold break-all">{t}</p>
                   {Object.entries(ATAQUES).map(([a, n]) => {
                     const f = celda(t, a);
                     return (
-                      <div key={a} className={`text-sm leading-snug ${f?.estado === "rojo" ? "text-texto" : "text-apagado"}`}>
+                      <div
+                        key={a}
+                        className={`text-sm leading-snug ${f?.estado === "rojo" ? "text-texto" : "text-apagado"}`}
+                      >
                         <p className="mb-1 font-mono text-xs text-gris md:hidden">
                           {a} {n}
                         </p>
@@ -182,7 +360,9 @@ export default function Escaner() {
                             </span>
                           </p>
                         ) : (
-                          <p className="text-gris">{corriendo ? "…" : "No aplica"}</p>
+                          <p className="text-gris">
+                            {corriendo ? "…" : "No aplica"}
+                          </p>
                         )}
                       </div>
                     );

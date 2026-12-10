@@ -1,4 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { API, COOKIE_TOKEN, elegirClaves, REF } from "@/lib/oauth";
 import { escanear } from "@/lib/motor";
 import { urlValida, type Resultado } from "@/lib/reglas";
 
@@ -6,9 +8,22 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
-  const url = urlValida(String(body?.url ?? ""));
-  const publica = String(body?.publica ?? "").trim();
-  const secreta = String(body?.secreta ?? "").trim();
+  let url = urlValida(String(body?.url ?? ""));
+  let publica = String(body?.publica ?? "").trim();
+  let secreta = String(body?.secreta ?? "").trim();
+
+  // Con "Conectar con Supabase": el servidor pide las claves con el token OAuth; nunca salen del servidor.
+  if (body?.ref !== undefined) {
+    const ref = String(body.ref);
+    if (!REF.test(ref)) return Response.json({ error: "Proyecto inválido." }, { status: 400 });
+    const token = (await cookies()).get(COOKIE_TOKEN)?.value;
+    if (!token) return Response.json({ error: "Tu sesión de Supabase venció. Conectá otra vez." }, { status: 401 });
+    const r = await fetch(`${API}/v1/projects/${ref}/api-keys?reveal=true`, { headers: { Authorization: `Bearer ${token}` } });
+    const claves = r.ok ? elegirClaves(await r.json()) : null;
+    if (!claves) return Response.json({ error: "Supabase no me dio las claves de ese proyecto. Usá las claves manualmente." }, { status: 502 });
+    ({ publica, secreta } = claves);
+    url = `https://${ref}.supabase.co`;
+  }
   // El navegador genera el scan_id para suscribirse a Realtime antes de que llegue el primer resultado.
   const scanId = String(body?.scanId ?? "");
   if (!url) return Response.json({ error: "La URL tiene que ser https://<ref>.supabase.co" }, { status: 400 });
