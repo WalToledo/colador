@@ -3,7 +3,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { useMemo, useState } from "react";
 
-type Fila = { id: number; tabla: string; ataque: string; estado: "rojo" | "verde" | "gris"; detalle: string };
+type Estado = "rojo" | "verde" | "gris";
+type Fila = { id: number; tabla: string; ataque: string; estado: Estado; detalle: string };
 
 const ATAQUES: Record<string, string> = {
   A1: "Un desconocido lee",
@@ -11,11 +12,32 @@ const ATAQUES: Record<string, string> = {
   A3: "Beto edita datos de otros",
   A4: "Beto se sube de rango",
 };
-const ICONO = { rojo: "🔴", verde: "✅", gris: "⚪" };
+const ICONO: Record<Estado, string> = { rojo: "🔴", verde: "✅", gris: "⚪" };
+const AGUJERO: Record<Estado, string> = { rojo: "bg-fuga shadow-[0_0_12px_var(--color-fuga)]", verde: "bg-sellado", gris: "bg-gris" };
 
 const colador = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
   auth: { persistSession: false },
 });
+
+// Los nombres entre `backticks` del detalle se muestran como código.
+function Detalle({ texto }: { texto: string }) {
+  return (
+    <>
+      {texto.split("`").map((parte, i) =>
+        i % 2 ? (
+          <code key={i} className="font-mono text-[0.85em] text-texto">
+            {parte}
+          </code>
+        ) : (
+          parte
+        ),
+      )}
+    </>
+  );
+}
+
+const campo =
+  "w-full rounded-md border border-linea bg-fondo px-3 py-3 text-base text-texto placeholder:text-gris focus:border-sellado focus:outline-none";
 
 export default function Escaner() {
   // Las claves quedan solo en el estado de React: se pierden al cerrar la pestaña, nunca van a localStorage.
@@ -56,7 +78,7 @@ export default function Escaner() {
       const { data } = await colador.from("resultados").select("*").eq("scan_id", scanId).order("id");
       data?.forEach(agregar);
     } catch {
-      setError("No pude conectar con el servidor.");
+      setError("No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.");
     } finally {
       setCorriendo(false);
       colador.removeChannel(canal);
@@ -66,70 +88,109 @@ export default function Escaner() {
   const tablas = useMemo(() => [...new Set(filas.map((f) => f.tabla))], [filas]);
   const rojos = filas.filter((f) => f.estado === "rojo").length;
   const celda = (t: string, a: string) => filas.find((f) => f.tabla === t && f.ataque === a);
+  const ultima = filas.at(-1);
 
   return (
-    <div className="mt-8 space-y-8">
-      <form onSubmit={atacar} className="grid gap-4 rounded-xl border border-zinc-300 p-6 dark:border-zinc-700">
-        <label className="grid gap-1">
-          <span className="text-sm font-medium">URL del proyecto</span>
-          <input required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" className="rounded border border-zinc-300 bg-transparent px-3 py-2 dark:border-zinc-700" />
+    <div className="mt-10 space-y-10">
+      <form onSubmit={atacar} className="space-y-5 rounded-lg border border-linea bg-panel p-5 sm:p-7">
+        <label className="block space-y-1.5">
+          <span className="text-sm text-apagado">URL del proyecto</span>
+          <input required inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" className={campo} />
         </label>
-        <label className="grid gap-1">
-          <span className="text-sm font-medium">Clave pública (anon / publishable)</span>
-          <input required value={publica} onChange={(e) => setPublica(e.target.value)} autoComplete="off" className="rounded border border-zinc-300 bg-transparent px-3 py-2 font-mono text-sm dark:border-zinc-700" />
-        </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="grid gap-1">
-            <span className="text-sm font-medium">Clave secreta (service_role / secret)</span>
-            <input required type="password" value={secreta} onChange={(e) => setSecreta(e.target.value)} autoComplete="off" className="rounded border border-zinc-300 bg-transparent px-3 py-2 font-mono text-sm dark:border-zinc-700" />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <label className="block space-y-1.5">
+            <span className="text-sm text-apagado">Clave pública (anon o publishable)</span>
+            <input required value={publica} onChange={(e) => setPublica(e.target.value)} autoComplete="off" spellCheck={false} className={`${campo} font-mono text-sm`} />
           </label>
-          <p className="text-sm text-zinc-500">
-            La clave secreta es la prueba de que el proyecto es tuyo. Se usa solo durante el escaneo y no se guarda. Recomendado: probá contra un branch o un proyecto de staging.
-          </p>
+          <label className="block space-y-1.5">
+            <span className="text-sm text-apagado">Clave secreta (service_role o secret)</span>
+            <input required type="password" value={secreta} onChange={(e) => setSecreta(e.target.value)} autoComplete="off" className={`${campo} font-mono text-sm`} />
+          </label>
         </div>
-        <label className="flex items-center gap-2 text-sm">
-          <input required type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />
+        <p className="border-l-2 border-sellado pl-3 text-sm leading-relaxed text-apagado">
+          La clave secreta es la prueba de que el proyecto es tuyo. Se usa solo durante el escaneo y no se guarda. Recomendado: probá contra un branch o un proyecto de staging.
+        </p>
+        <label className="flex items-start gap-3 text-sm">
+          <input required type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-sellado" />
           Confirmo que este proyecto es mío o tengo permiso para probarlo
         </label>
-        <button disabled={corriendo} className="rounded-lg bg-red-600 px-6 py-4 text-xl font-bold text-white hover:bg-red-700 disabled:opacity-50">
+        <button
+          disabled={corriendo}
+          className="ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo transition-colors hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
+        >
           {corriendo ? "Atacando…" : "Atacar mi proyecto"}
         </button>
       </form>
 
-      {error && <p role="alert" className="rounded border border-red-400 bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">{error}</p>}
+      {error && (
+        <div role="alert" className="aparece rounded-lg border border-fuga/60 bg-fuga/10 p-5">
+          <p className="font-mono text-sm font-bold text-fuga">El escaneo se cortó</p>
+          <p className="mt-1.5">{error}</p>
+        </div>
+      )}
 
-      {filas.length > 0 && (
-        <section className="space-y-4">
-          <p className="text-4xl font-bold" aria-live="polite">
-            {rojos} de {filas.length} pruebas en rojo
-          </p>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left">
-              <thead>
-                <tr className="border-b border-zinc-300 dark:border-zinc-700">
-                  <th className="p-2">Tabla</th>
-                  {Object.entries(ATAQUES).map(([a, n]) => (
-                    <th key={a} className="p-2">{a} · {n}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {tablas.map((t) => (
-                  <tr key={t} className="border-b border-zinc-200 align-top dark:border-zinc-800">
-                    <td className="p-2 font-mono">{t}</td>
-                    {Object.keys(ATAQUES).map((a) => {
-                      const f = celda(t, a);
-                      return (
-                        <td key={a} className="p-2 text-sm">
-                          {f ? <>{ICONO[f.estado]} {f.detalle}</> : <span className="text-zinc-400">—</span>}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {(corriendo || filas.length > 0) && (
+        <section aria-label="Resultados" className="space-y-8">
+          <div className="perforado rounded-lg border border-linea p-6 sm:p-10">
+            <p aria-live="polite" className="ancho font-mono leading-none font-extrabold">
+              <span className={`text-[5.5rem] sm:text-[9rem] ${filas.length === 0 ? "text-gris" : rojos ? "text-fuga" : "text-sellado"}`}>
+                {filas.length ? rojos : "–"}
+              </span>
+              {filas.length > 0 && <span className="text-5xl text-apagado sm:text-7xl">/{filas.length}</span>}
+            </p>
+            <p className="mt-3 text-xl font-semibold sm:text-2xl">
+              {filas.length === 0 ? "Esperando el primer resultado" : `${rojos === 1 ? "prueba" : "pruebas"} en rojo`}
+            </p>
+            <div className="mt-6 flex flex-wrap gap-2" aria-hidden>
+              {filas.map((f) => (
+                <span key={f.id} className={`aparece size-4 rounded-full ${AGUJERO[f.estado]}`} />
+              ))}
+              {corriendo && <span className="size-4 rounded-full border border-dashed border-apagado" />}
+            </div>
+            {corriendo && (
+              <p className="cursor mt-6 font-mono text-sm text-apagado">
+                {ultima ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando` : "Leyendo el mapa de tablas y creando a Beto"}
+              </p>
+            )}
           </div>
+
+          {tablas.length > 0 && (
+            <div className="divide-y divide-linea rounded-lg border border-linea">
+              <div className="hidden gap-4 px-5 py-3 font-mono text-xs text-apagado md:grid md:grid-cols-[9rem_repeat(4,1fr)]">
+                <span>Tabla</span>
+                {Object.entries(ATAQUES).map(([a, n]) => (
+                  <span key={a}>
+                    {a} {n}
+                  </span>
+                ))}
+              </div>
+              {tablas.map((t) => (
+                <div key={t} className="aparece grid gap-3 px-5 py-5 md:grid-cols-[9rem_repeat(4,1fr)] md:gap-4">
+                  <p className="font-mono font-bold break-all">{t}</p>
+                  {Object.entries(ATAQUES).map(([a, n]) => {
+                    const f = celda(t, a);
+                    return (
+                      <div key={a} className={`text-sm leading-snug ${f?.estado === "rojo" ? "text-texto" : "text-apagado"}`}>
+                        <p className="mb-1 font-mono text-xs text-gris md:hidden">
+                          {a} {n}
+                        </p>
+                        {f ? (
+                          <p className="flex gap-2">
+                            <span aria-label={f.estado}>{ICONO[f.estado]}</span>
+                            <span>
+                              <Detalle texto={f.detalle} />
+                            </span>
+                          </p>
+                        ) : (
+                          <p className="text-gris">{corriendo ? "…" : "No aplica"}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
     </div>
