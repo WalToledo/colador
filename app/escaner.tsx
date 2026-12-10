@@ -1,7 +1,7 @@
 "use client";
 
 import { createClient } from "@supabase/supabase-js";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Estado = "rojo" | "verde" | "gris";
 type Fila = {
@@ -43,6 +43,70 @@ const POR_QUE: Record<string, string> = {
   A3: "La política de update no compara el dueño de la fila con quien edita. Cualquier usuario logueado puede pisar datos ajenos.",
   A4: "RLS decide qué filas se pueden editar, no qué columnas. Si el usuario puede editar su fila, también puede cambiarse las columnas sensibles.",
 };
+// Líneas del log en vivo: qué intenta Beto y cómo le fue. Solo nombres de tablas, nunca datos.
+type Linea = { id: number; tipo: "intento" | Estado | "info"; texto: string };
+const INTENTO: Record<string, (t: string) => string> = {
+  A1: (t) => `Un desconocido intenta leer ${t}…`,
+  A2: (t) => `Beto intenta leer filas de otros en ${t}…`,
+  A3: (t) => `Beto intenta editar una fila ajena en ${t}…`,
+  A4: (t) => `Beto intenta cambiarse columnas sensibles en ${t}…`,
+};
+const COLOR_LINEA: Record<Linea["tipo"], string> = {
+  intento: "text-apagado",
+  info: "text-gris",
+  rojo: "text-fuga",
+  verde: "text-sellado",
+  gris: "text-gris",
+};
+const PREFIJO: Record<Linea["tipo"], string> = {
+  intento: "›",
+  info: "$",
+  rojo: "⚠",
+  verde: "✓",
+  gris: "·",
+};
+
+function Terminal({
+  lineas,
+  corriendo,
+}: {
+  lineas: Linea[];
+  corriendo: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.scrollTo({ top: ref.current.scrollHeight });
+  }, [lineas.length]);
+  return (
+    <div className="overflow-hidden rounded-lg border border-linea bg-fondo">
+      <div className="flex items-center gap-2 border-b border-linea px-4 py-2">
+        <span
+          className={`size-2 rounded-full ${corriendo ? "bg-fuga" : "bg-gris"}`}
+          aria-hidden
+        />
+        <span className="text-xs text-apagado">
+          {corriendo ? "Ataque en curso" : "Log del ataque"}
+        </span>
+      </div>
+      <div
+        ref={ref}
+        role="log"
+        className="h-56 overflow-y-auto px-4 py-3 font-mono text-[0.7rem] leading-relaxed sm:text-[0.8rem]"
+      >
+        {lineas.map((l) => (
+          <p key={l.id} className={`flex gap-2 ${COLOR_LINEA[l.tipo]}`}>
+            <span aria-hidden className="w-3 shrink-0">
+              {PREFIJO[l.tipo]}
+            </span>
+            <span>{l.texto}</span>
+          </p>
+        ))}
+        {corriendo && <p className="cursor text-apagado" />}
+      </div>
+    </div>
+  );
+}
+
 const ICONO: Record<Estado, string> = { rojo: "🔴", verde: "✅", gris: "⚪" };
 const AGUJERO: Record<Estado, string> = {
   rojo: "bg-fuga shadow-[0_0_12px_var(--color-fuga)]",
@@ -95,6 +159,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   // Resultado del escaneo anterior, para mostrar el antes/después de "Volver a atacar".
   const [previo, setPrevio] = useState<Fila[] | null>(null);
   const [copiado, setCopiado] = useState<number | null>(null);
+  const [lineas, setLineas] = useState<Linea[]>([]);
   const [corriendo, setCorriendo] = useState(false);
   const [error, setError] = useState(errorOAuth);
 
@@ -114,6 +179,14 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     e?.preventDefault();
     const scanId = crypto.randomUUID();
     setFilas([]);
+    let n = 0;
+    const log = (tipo: Linea["tipo"], texto: string) =>
+      setLineas((prev) => [...prev, { id: n++, tipo, texto }]);
+    setLineas([]);
+    log(
+      "info",
+      "Leyendo el mapa de tablas y creando a Beto, un usuario de prueba",
+    );
     setError("");
     setCorriendo(true);
     const agregar = (f: Fila) =>
@@ -125,9 +198,17 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
     // quien conoce el scan_id. La tabla `resultados` no se puede leer desde el navegador.
     const canal = colador
       .channel(`scan:${scanId}`)
-      .on("broadcast", { event: "resultado" }, ({ payload }) =>
-        agregar(payload as Fila),
-      );
+      .on("broadcast", { event: "intento" }, ({ payload }) =>
+        log("intento", INTENTO[payload.ataque]?.(payload.tabla) ?? ""),
+      )
+      .on("broadcast", { event: "resultado" }, ({ payload }) => {
+        const f = payload as Fila;
+        agregar(f);
+        log(
+          f.estado,
+          f.estado === "verde" ? "Bloqueado." : f.detalle.replaceAll("`", ""),
+        );
+      });
     await new Promise<void>((ok) => canal.subscribe(() => ok()));
 
     try {
@@ -143,7 +224,16 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
       const json = await res.json();
       if (json.error) setError(json.error);
       // La respuesta trae todas las filas en orden: corrige cualquier Broadcast perdido.
-      if (Array.isArray(json.filas)) setFilas(json.filas);
+      if (Array.isArray(json.filas)) {
+        setFilas(json.filas);
+        const r = json.filas.filter((f: Fila) => f.estado === "rojo").length;
+        log(
+          "info",
+          json.error
+            ? "El escaneo se cortó."
+            : `Listo: ${r} de ${json.filas.length} en rojo. Beto ya fue borrado.`,
+        );
+      }
     } catch {
       setError(
         "No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.",
@@ -162,7 +252,6 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   const criticos = filas.filter((f) => f.severidad === "critico").length;
   const celda = (t: string, a: string) =>
     filas.find((f) => f.tabla === t && f.ataque === a);
-  const ultima = filas.at(-1);
   const rojas = filas.filter((f) => f.estado === "rojo" && f.arreglo);
   const antes = (t: string, a: string) =>
     previo?.find((f) => f.tabla === t && f.ataque === a);
@@ -371,13 +460,6 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                   <span className="size-4 rounded-full border border-dashed border-apagado" />
                 )}
               </div>
-              {corriendo && (
-                <p className="cursor mt-6 font-mono text-sm text-apagado">
-                  {ultima
-                    ? `Beto terminó ${ultima.ataque} en ${ultima.tabla}, sigue probando`
-                    : "Leyendo el mapa de tablas y creando a Beto"}
-                </p>
-              )}
             </div>
             <div className="space-y-4 md:border-l md:border-linea md:pl-8">
               <dl className="grid grid-cols-3 gap-4 md:grid-cols-1 md:gap-3">
@@ -422,6 +504,10 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
               )}
             </div>
           </div>
+
+          {lineas.length > 0 && (
+            <Terminal lineas={lineas} corriendo={corriendo} />
+          )}
 
           {tablas.length > 0 && (
             <div className="divide-y divide-linea rounded-lg border border-linea">

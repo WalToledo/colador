@@ -56,7 +56,10 @@ export async function POST(req: Request) {
   };
 
   try {
-    await escanear({ url, publica, secreta }, guardar);
+    const intento = async (tabla: string, ataque: string) => {
+      await canal.httpSend("intento", { tabla, ataque }).catch(() => {});
+    };
+    await escanear({ url, publica, secreta }, guardar, intento);
     return Response.json({ scanId, filas });
   } catch (e) {
     // Solo el mensaje propio: nunca se loguean ni devuelven las claves.

@@ -11,7 +11,12 @@ const sinSesion = { auth: { persistSession: false, autoRefreshToken: false, dete
 
 export type ConArreglo = ReturnType<typeof conSeveridad> & { arreglo: string | null };
 
-export async function escanear(obj: Objetivo, guardarRes: (r: ConArreglo) => Promise<void>): Promise<void> {
+// `intento` avisa qué ataque está por correr (para el log en vivo). No lleva datos.
+export async function escanear(
+  obj: Objetivo,
+  guardarRes: (r: ConArreglo) => Promise<void>,
+  intento: (tabla: string, ataque: Resultado["ataque"]) => Promise<void> = async () => {},
+): Promise<void> {
   const res = await fetch(`${obj.url}/rest/v1/`, { headers: { apikey: obj.secreta } });
   if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "La clave secreta no es válida para ese proyecto." : `No pude leer el mapa de tablas (HTTP ${res.status}).`);
   const tablas = tablasDesdeOpenApi(await res.json());
@@ -33,13 +38,18 @@ export async function escanear(obj: Objetivo, guardarRes: (r: ConArreglo) => Pro
     for (const t of tablas) {
       const guardar = (r: Resultado) =>
         guardarRes({ ...conSeveridad(r, t.columnas), arreglo: r.estado === "rojo" ? sqlArreglo(r.ataque, t, detectarDueno(t)) : null });
+      await intento(t.nombre, "A1");
       await guardar(await atacarA1(anonimo, t.nombre));
       const dueno = detectarDueno(t);
       if (!dueno) continue;
+      await intento(t.nombre, "A2");
       await guardar(await atacarA2(beto, t.nombre, dueno, betoId));
       if (!t.pk) continue;
+      await intento(t.nombre, "A3");
       await guardar(await atacarA3(admin, beto, t, dueno, betoId));
-      if (detectarSensibles(t.columnas).length) await guardar(await atacarA4(admin, beto, t, dueno, betoId));
+      if (!detectarSensibles(t.columnas).length) continue;
+      await intento(t.nombre, "A4");
+      await guardar(await atacarA4(admin, beto, t, dueno, betoId));
     }
   } finally {
     if (betoId) await limpiarBeto(admin, betoId, email, tablas);
