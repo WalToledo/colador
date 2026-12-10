@@ -51,7 +51,7 @@
 
 - `perfiles(id uuid pk references auth.users, nombre text, is_admin boolean default false)` + **trigger que crea el perfil al registrarse** (así Beto tiene fila propia). RLS: select y update `using ((select auth.uid()) = id)`. **Bug:** sin permisos por columna → Beto puede tocar `is_admin`.
 - `pedidos(id bigint identity pk, user_id uuid references auth.users, monto int, payment_status text default 'pendiente')`. RLS: select `using (auth.uid() is not null)` → **Bug:** cualquiera logueado ve todo. Update `using ((select auth.uid()) = user_id)`.
-- Cargar 2 o 3 pedidos de un usuario "Ana" creado a mano.
+- Cargar 2 o 3 pedidos de una usuaria "Ana": **lo hace el agente con un script** (`scripts/seed-victima.ts`, con la clave secreta: `auth.admin.createUser` + insert de pedidos). Idempotente: si Ana ya existe, no la duplica.
 - GRANTs explícitos para `authenticated` en las dos tablas.
 
 ## Pantalla
@@ -69,12 +69,21 @@
 ## Checkpoints
 
 - **CP1 (min 10):** repo **público** nuevo + Next.js + deploy en Vercel con variables de entorno + migración de `resultados` y de la víctima aplicadas. Desde ya: `<title>` "Colador — atacá tu Supabase como otro usuario", meta description con la frase del Advisor y un favicon 🧪/🫖 (la plataforma toma título, descripción e ícono de la página). **Ojo CLI v3 (desde nov/2026):** trabaja en local por defecto y pide confirmación antes de tocar el proyecto en la nube; si `supabase` se queda esperando un "sí", consultar en la doc el flag para confirmar sin preguntar, o pegar el SQL de la migración directo en el SQL Editor del dashboard. Los proyectos nuevos usan `config.jsonc`, no `config.toml`.
-- **CP2 (min 30):** descubrimiento de tablas + A1 y A2 funcionando contra la víctima. Probado con curl: hay rojos.
-- **CP3 (min 45):** formulario + grilla **en vivo** por Realtime + puntaje. **Deployado y usable → SUBMIT YA** (la votación está abierta desde el min 0; cada minuto sin submit son votos perdidos). Seguís deployando: la URL es la misma.
+- **CP2+CP3 juntos = ENTREGA (min ~30–35, lo antes posible):** descubrimiento de tablas + A1 y A2 contra la víctima + formulario + grilla + puntaje, **deployado en Vercel y usable**. Lo mínimo indispensable: si Realtime traba, entregar con la grilla mostrando los resultados al terminar el escaneo y sumar Realtime después. Avisar "CHECKPOINT ENTREGA listo" con la URL de producción → **el usuario hace SUBMIT YA**. Seguís deployando: la URL es la misma.
 - **CP4 (min 60):** A3 y A4 (updates sin cambios).
 - **CP5 (min 72):** tarjetas con el SQL del arreglo + "Volver a atacar". Ciclo completo: rojo → corro el SQL en el SQL Editor → verde. **Después, dejar la víctima rota otra vez para la demo:** guardar en el repo `supabase/romper-victima.sql`, que vuelve a poner las políticas con bugs y devuelve los permisos de update completos (`grant update on perfiles to authenticated`). Correrlo y verificar que el ataque vuelve a dar rojo. Repetirlo antes de cada demo.
 - **CP6 (min 80):** pulido + README: qué es, cómo usarlo con tu proyecto, qué hace con tus claves, las features de Supabase que usa y el pitch (incluir la frase: "Si la IA te escribe las políticas, alguien tiene que atacarlas para verificarlas").
-- **Submit en CP3 (min ~45). NUNCA borrar y re-subir: la entrada nueva arranca con 0 votos.** Límite duro: min 90.
+- **Submit en el CHECKPOINT ENTREGA (min ~30–35). NUNCA borrar y re-subir: la entrada nueva arranca con 0 votos.** Límite duro: min 90.
+
+## Modo piloto automático (después de la entrega)
+
+Después de la entrega el usuario se va a conseguir votos. El agente sigue **solo, sin esperar respuestas**, hasta que le digan "pará":
+- Orden: Realtime en la grilla (si quedó afuera), CP4, CP5 (con `romper-victima.sql`), CP6, y después los extras: severidad, log en vivo, IA. **El login con Supabase (extra 0) se saltea** salvo que el usuario avise que registró la OAuth App.
+- **Antes de CADA push:** `npm run build` y los tests tienen que pasar. Si fallan, no se pushea: se arregla o se descarta el cambio. Producción la está mirando gente que vota: **nunca puede quedar rota**.
+- **Después de cada deploy:** abrir la URL de producción y verificar que carga y que un escaneo contra la víctima funciona. Si se rompió, revertir el último commit de inmediato.
+- Si algo traba más de 10 minutos, descartarlo y pasar al siguiente.
+- No hacer preguntas. Avisos cortos de "CHECKPOINT N listo" sí, pero sin frenar.
+- Al terminar o al recibir "pará": dejar la víctima **ROTA** (correr `romper-victima.sql`) y escribir un resumen corto de qué quedó hecho. **Nada de pushes después del minuto 90.**
 
 ## Extras OPCIONALES (secundarios: solo si el núcleo ya está terminado)
 

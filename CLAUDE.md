@@ -10,3 +10,9 @@ La spec completa está en `SPEC.md`. Leela entera antes de empezar y seguí sus 
 - Nunca commitear `.env*` ni claves. Agregar `.env*` al `.gitignore` antes del primer commit.
 - El repo de GitHub va **público** (lo pide la plataforma del Builder Day).
 - Nada fuera de la spec. Ningún extra antes de que CP5 esté listo y deployado.
+
+## Después de la entrega
+Seguí la sección "Modo piloto automático" de SPEC.md: trabajás solo, sin preguntar, build y tests antes de cada push, verificás producción después de cada deploy y nunca la dejás rota. Nada de pushes después del minuto 90.
+
+## URL de producción
+`https://colador-app.vercel.app` (pública). Usarla en el README, en los avisos de checkpoint y como redirect URI del login con Supabase. No usar `colador.vercel.app` (es de otra persona).
