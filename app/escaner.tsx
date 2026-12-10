@@ -5,7 +5,12 @@ import { useMemo, useState } from "react";
 
 type Fila = { id: number; tabla: string; ataque: string; estado: "rojo" | "verde" | "gris"; detalle: string };
 
-const ATAQUES: Record<string, string> = { A1: "Un desconocido lee", A2: "Beto lee datos de otros" };
+const ATAQUES: Record<string, string> = {
+  A1: "Un desconocido lee",
+  A2: "Beto lee datos de otros",
+  A3: "Beto edita datos de otros",
+  A4: "Beto se sube de rango",
+};
 const ICONO = { rojo: "🔴", verde: "✅", gris: "⚪" };
 
 const colador = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {

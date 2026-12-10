@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
+import { evaluarA3, evaluarA4, contarAjenas, detectarDueno, detectarSensibles, evaluarA1, evaluarA2, tablasDesdeOpenApi, urlValida } from "./reglas";
 
 describe("descubrimiento", () => {
   it("lee tablas y columnas del OpenAPI", () => {
-    const spec = { definitions: { pedidos: { properties: { id: {}, user_id: {} } }, vacia: {} } };
+    const spec = { definitions: { pedidos: { properties: { id: { description: "Note:\nThis is a Primary Key.<pk/>" }, user_id: {} } }, vacia: {} } };
     expect(tablasDesdeOpenApi(spec)).toEqual([
-      { nombre: "pedidos", columnas: ["id", "user_id"] },
-      { nombre: "vacia", columnas: [] },
+      { nombre: "pedidos", columnas: ["id", "user_id"], pk: "id" },
+      { nombre: "vacia", columnas: [], pk: null },
     ]);
     expect(tablasDesdeOpenApi({})).toEqual([]);
   });
@@ -39,6 +39,19 @@ describe("rojo o verde", () => {
     expect(evaluarA2("pedidos", { ajenas: 3 })).toMatchObject({ estado: "rojo", detalle: "Beto leyó 3 filas de otros usuarios en `pedidos`." });
     expect(evaluarA2("pedidos", { ajenas: 0 }).estado).toBe("verde");
     expect(evaluarA2("pedidos", { bloqueado: true }).estado).toBe("verde");
+  });
+
+  it("A3: el update sin cambios que devuelve la fila es rojo", () => {
+    expect(evaluarA3("t", { escribio: true }).estado).toBe("rojo");
+    expect(evaluarA3("t", { escribio: false }).estado).toBe("verde");
+    expect(evaluarA3("t", { bloqueado: true }).estado).toBe("verde");
+    expect(evaluarA3("t", { sinFila: true }).estado).toBe("gris");
+  });
+
+  it("A4: columnas sensibles escribibles son rojo", () => {
+    expect(evaluarA4("perfiles", { permitidas: ["is_admin"] })).toMatchObject({ estado: "rojo", detalle: "Beto puede cambiarse `is_admin` en `perfiles` (probado sin cambiar nada)." });
+    expect(evaluarA4("perfiles", { permitidas: [] }).estado).toBe("verde");
+    expect(evaluarA4("perfiles", { sinFila: true }).estado).toBe("gris");
   });
 
   it("solo acepta URLs https de supabase.co", () => {

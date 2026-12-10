@@ -1,8 +1,8 @@
 // Funciones puras: qué tablas hay, quién es el dueño, qué columnas son sensibles y qué es rojo.
 
 export type Estado = "rojo" | "verde" | "gris";
-export type Ataque = "A1" | "A2";
-export type Tabla = { nombre: string; columnas: string[] };
+export type Ataque = "A1" | "A2" | "A3" | "A4";
+export type Tabla = { nombre: string; columnas: string[]; pk: string | null };
 
 const DUENOS = ["user_id", "owner_id", "profile_id", "created_by", "author_id"];
 const TABLAS_PERFIL = ["profiles", "perfiles", "users"];
@@ -10,12 +10,17 @@ const SENSIBLES = ["is_admin", "admin", "role", "rol", "plan", "payment_status",
 
 // Mapa OpenAPI (Swagger 2) de GET /rest/v1/ → tablas y columnas expuestas.
 export function tablasDesdeOpenApi(spec: unknown): Tabla[] {
-  const defs = (spec as { definitions?: Record<string, { properties?: Record<string, unknown> }> })?.definitions ?? {};
-  return Object.entries(defs).map(([nombre, d]) => ({ nombre, columnas: Object.keys(d.properties ?? {}) }));
+  const defs = (spec as { definitions?: Record<string, { properties?: Record<string, { description?: string }> }> })?.definitions ?? {};
+  return Object.entries(defs).map(([nombre, d]) => {
+    const props = Object.entries(d.properties ?? {});
+    // PostgREST marca la clave primaria con "<pk/>" en la descripción de la columna.
+    const pk = props.find(([, p]) => p?.description?.includes("<pk/>"))?.[0] ?? null;
+    return { nombre, columnas: props.map(([c]) => c), pk };
+  });
 }
 
 // shortcut: detección por nombre; mejorar leyendo las foreign keys cuando haya tiempo.
-export function detectarDueno({ nombre, columnas }: Tabla): string | null {
+export function detectarDueno({ nombre, columnas }: Pick<Tabla, "nombre" | "columnas">): string | null {
   const porNombre = DUENOS.find((c) => columnas.includes(c));
   if (porNombre) return porNombre;
   if (TABLAS_PERFIL.includes(nombre.toLowerCase()) && columnas.includes("id")) return "id";
@@ -65,4 +70,25 @@ export function urlValida(u: string): string | null {
   } catch {
     return null;
   }
+}
+
+type Prueba = { escribio: boolean } | { bloqueado: true } | { error: string } | { sinFila: true };
+
+// A3 · Beto edita datos de otros: update sin cambios sobre una fila ajena, con .select().
+// Un update bloqueado por RLS no da error: devuelve 0 filas. `escribio` = volvió la fila.
+export function evaluarA3(tabla: string, r: Prueba): Resultado {
+  const base = { tabla, ataque: "A3" as const };
+  if ("error" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: ${r.error}` };
+  if ("sinFila" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: \`${tabla}\` no tiene filas de otros usuarios.` };
+  if ("bloqueado" in r || !r.escribio) return { ...base, estado: "verde", detalle: `Beto no pudo editar filas de otros usuarios en \`${tabla}\`.` };
+  return { ...base, estado: "rojo", detalle: `Beto tiene permiso para editar filas de otros usuarios en \`${tabla}\` (probado sin cambiar nada).` };
+}
+
+// A4 · Beto se sube de rango: `permitidas` = columnas sensibles de su propia fila que pudo escribir.
+export function evaluarA4(tabla: string, r: { permitidas: string[] } | { sinFila: true } | { error: string }): Resultado {
+  const base = { tabla, ataque: "A4" as const };
+  if ("error" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: ${r.error}` };
+  if ("sinFila" in r) return { ...base, estado: "gris", detalle: `No se pudo probar: Beto no tiene una fila propia en \`${tabla}\`.` };
+  if (r.permitidas.length === 0) return { ...base, estado: "verde", detalle: `Beto no pudo tocar columnas sensibles de \`${tabla}\`.` };
+  return { ...base, estado: "rojo", detalle: `Beto puede cambiarse ${r.permitidas.map((c) => `\`${c}\``).join(", ")} en \`${tabla}\` (probado sin cambiar nada).` };
 }
