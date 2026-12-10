@@ -121,19 +121,14 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         prev.some((p) => p.id === f.id) ? prev : [...prev, f],
       );
 
-    const canal = colador.channel(`scan-${scanId}`).on(
-      "postgres_changes",
-      {
-        event: "INSERT",
-        schema: "public",
-        table: "resultados",
-        filter: `scan_id=eq.${scanId}`,
-      },
-      (p) => agregar(p.new as Fila),
-    );
+    // El servidor manda cada resultado por Broadcast al canal de este escaneo: solo lo escucha
+    // quien conoce el scan_id. La tabla `resultados` no se puede leer desde el navegador.
+    const canal = colador
+      .channel(`scan:${scanId}`)
+      .on("broadcast", { event: "resultado" }, ({ payload }) =>
+        agregar(payload as Fila),
+      );
     await new Promise<void>((ok) => canal.subscribe(() => ok()));
-    // Realtime tarda un instante en empezar a mandar cambios después de SUBSCRIBED.
-    await new Promise((r) => setTimeout(r, 1500));
 
     try {
       const res = await fetch("/api/escanear", {
@@ -147,13 +142,8 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
       });
       const json = await res.json();
       if (json.error) setError(json.error);
-      // Por si Realtime se perdió alguna fila: traigo todo lo del escaneo al terminar.
-      const { data } = await colador
-        .from("resultados")
-        .select("*")
-        .eq("scan_id", scanId)
-        .order("id");
-      data?.forEach(agregar);
+      // La respuesta trae todas las filas en orden: corrige cualquier Broadcast perdido.
+      if (Array.isArray(json.filas)) setFilas(json.filas);
     } catch {
       setError(
         "No pude conectar con el servidor de Colador. Revisá tu conexión y volvé a atacar.",

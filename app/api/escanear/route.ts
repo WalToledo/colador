@@ -40,16 +40,28 @@ export async function POST(req: Request) {
   const usado = await colador.from("resultados").select("id", { count: "exact", head: true }).eq("scan_id", scanId);
   if (usado.error || usado.count) return Response.json({ error: "scan_id inválido." }, { status: 400 });
 
+  // `resultados` no se puede leer desde el navegador: cada fila se manda por Broadcast al canal del
+  // escaneo, que solo conoce quien lo inició. La respuesta trae todas las filas por si se perdió alguna.
+  const canal = colador.channel(`scan:${scanId}`);
+  const filas: unknown[] = [];
   const guardar = async (r: ConArreglo) => {
-    const { error } = await colador.from("resultados").insert({ scan_id: scanId, ...r });
+    const { data, error } = await colador
+      .from("resultados")
+      .insert({ scan_id: scanId, ...r })
+      .select("id, tabla, ataque, estado, detalle, arreglo, severidad")
+      .single();
     if (error) throw new Error("No pude guardar un resultado.");
+    filas.push(data);
+    await canal.httpSend("resultado", data).catch(() => {});
   };
 
   try {
     await escanear({ url, publica, secreta }, guardar);
-    return Response.json({ scanId });
+    return Response.json({ scanId, filas });
   } catch (e) {
     // Solo el mensaje propio: nunca se loguean ni devuelven las claves.
-    return Response.json({ scanId, error: e instanceof Error ? e.message : "Falló el escaneo." }, { status: 502 });
+    return Response.json({ scanId, filas, error: e instanceof Error ? e.message : "Falló el escaneo." }, { status: 502 });
+  } finally {
+    colador.removeChannel(canal);
   }
 }
