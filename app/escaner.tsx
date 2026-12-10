@@ -263,7 +263,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
         <div className="space-y-4 rounded-lg border border-linea bg-panel p-5 sm:p-7">
           <a
             href="/api/auth/supabase/login"
-            className="pulsable ancho block w-full rounded-md bg-sellado px-6 py-4 text-center font-mono text-lg font-bold text-fondo hover:bg-[#74e9a4] sm:text-xl"
+            className="pulsable block w-full rounded-md bg-sellado px-6 py-4 text-center text-lg font-semibold text-fondo hover:bg-[#74e9a4] sm:text-xl"
           >
             {t.conectar}
           </a>
@@ -368,7 +368,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
           </label>
           <button
             disabled={corriendo}
-            className="pulsable ancho w-full rounded-md bg-fuga px-6 py-4 font-mono text-lg font-bold text-fondo hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
+            className="pulsable w-full rounded-md bg-fuga px-6 py-4 text-lg font-semibold text-fondo hover:bg-[#ff7563] disabled:cursor-wait disabled:bg-linea disabled:text-apagado sm:text-xl"
           >
             {corriendo ? t.atacando : t.atacar}
           </button>
@@ -473,7 +473,7 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                 <button
                   type="button"
                   onClick={volverAAtacar}
-                  className="pulsable ancho w-full rounded-md border border-texto px-5 py-3 font-mono font-bold hover:bg-texto hover:text-fondo"
+                  className="pulsable w-full rounded-md border border-texto px-5 py-3 font-semibold hover:bg-texto hover:text-fondo"
                 >
                   {t.volver}
                 </button>
