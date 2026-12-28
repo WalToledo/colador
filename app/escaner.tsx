@@ -3,6 +3,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { codigoError, detalleEn, sqlEn, useIdioma } from "@/lib/i18n";
+import { promptIA } from "@/lib/prompt";
 
 type Estado = "rojo" | "verde" | "gris";
 type Fila = {
@@ -255,6 +256,20 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
   async function copiar(f: Fila) {
     await navigator.clipboard.writeText(sql(f));
     setCopiado(f.id);
+  }
+
+  // Claves de "copiado" para los prompts: -1 es el de todos los agujeros, -id el de uno.
+  async function copiarPrompt(fs: Fila[], clave: number) {
+    const agujeros = fs.map((f) => ({
+      tabla: f.tabla,
+      ataque: ATAQUES[f.ataque],
+      severidad: f.severidad ? t.severidad[f.severidad] : null,
+      detalle: detalle(f),
+      porQue: t.porQue[f.ataque],
+      sql: sql(f),
+    }));
+    await navigator.clipboard.writeText(promptIA(agujeros, idioma));
+    setCopiado(clave);
   }
 
   return (
@@ -542,6 +557,13 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
             <div className="space-y-5">
               <h2 className="text-2xl font-semibold">{t.comoCerrar}</h2>
               <p className="max-w-2xl text-apagado">{t.comoCerrarAyuda}</p>
+              <button
+                type="button"
+                onClick={() => copiarPrompt(rojas, -1)}
+                className="pulsable rounded-md border border-sellado px-4 py-2.5 text-sm font-semibold text-sellado hover:bg-sellado/10"
+              >
+                {copiado === -1 ? t.copiado : t.copiarPromptTodos}
+              </button>
               {rojas.map((f) => (
                 <article
                   key={f.id}
@@ -561,13 +583,22 @@ export default function Escaner({ oauth, conectado, errorOAuth }: Props) {
                       <span className="text-xs text-apagado">
                         {t.sqlArreglo}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => copiar(f)}
-                        className="pulsable rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
-                      >
-                        {copiado === f.id ? t.copiado : t.copiar}
-                      </button>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => copiarPrompt([f], -f.id)}
+                          className="pulsable rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
+                        >
+                          {copiado === -f.id ? t.copiado : t.copiarPrompt}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copiar(f)}
+                          className="pulsable rounded px-2 py-1 font-mono text-xs text-sellado hover:bg-linea"
+                        >
+                          {copiado === f.id ? t.copiado : t.copiar}
+                        </button>
+                      </div>
                     </div>
                     <pre className="overflow-x-auto p-4 font-mono text-xs leading-relaxed text-texto">
                       {sql(f)}
