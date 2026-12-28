@@ -38,7 +38,8 @@ export async function POST(req: Request) {
   });
   // Un scan_id que ya tiene resultados no se reusa: nadie puede meter filas en el escaneo de otro.
   const usado = await colador.from("resultados").select("id", { count: "exact", head: true }).eq("scan_id", scanId);
-  if (usado.error || usado.count) return Response.json({ error: "scan_id inválido." }, { status: 400 });
+  if (usado.error) return Response.json({ error: "La base de Colador no responde. Probá en unos minutos." }, { status: 503 });
+  if (usado.count) return Response.json({ error: "scan_id inválido." }, { status: 400 });
 
   // `resultados` no se puede leer desde el navegador: cada fila se manda por Broadcast al canal del
   // escaneo, que solo conoce quien lo inició. La respuesta trae todas las filas por si se perdió alguna.
